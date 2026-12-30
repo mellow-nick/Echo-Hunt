@@ -6,6 +6,8 @@ A hide-and-hunt game for 2 to 8 players, played in a pitch-black maze. Sound is 
 
 ![Echo Hunt gameplay](docs/gameplay.jpg)
 
+![Lobby with characters and map voting](docs/lobby.jpg)
+
 - **Play online:** ADD YOUR RENDER LINK
 - **Demo video:** ADD YOUR VIDEO LINK
 
@@ -18,21 +20,59 @@ A hide-and-hunt game for 2 to 8 players, played in a pitch-black maze. Sound is 
 
 ## How to play
 
-| Key | Action |
-|---|---|
-| WASD or arrow keys | Move |
-| Space | Send an echo (3 second wait) |
-| Shift or E | Dash, which leaves a small echo trail (2.5 second wait) |
-| M | Sound on or off |
-| G | Graphics panel: switch each effect on or off and pick the quality |
-
-One player is the **Hunter** and everyone else is a **Runner**. Each round lasts 90 seconds, and the match ends when every player has had one turn as Hunter.
+One player is the **Hunter** and everyone else is a **Runner**. Each round lasts 90 seconds, and the match ends when every player has had one turn as Hunter. The highest score wins.
 
 | Action | Points |
 |---|---|
 | Hunter tags a Runner | 2 |
 | Runner collects a crystal (up to 3) | 1 |
 | Runner survives until time runs out | 3 |
+
+| Key | Action |
+|---|---|
+| WASD or arrow keys | Move |
+| Space | Send an echo (3 second wait) |
+| Shift or E (hold) | Run. The stamina bar empties, then loads again. Running leaves small echoes behind you. |
+| Q | Use the power-up you are holding |
+| 1 to 6 | Quick chat |
+| G | Graphics panel: switch each effect on or off and pick the quality |
+| M | Sound on or off |
+
+On a phone, turn it sideways. Drag on the left side to move, and use the buttons on the right.
+
+**Final 20 seconds:** Runners give off small echoes, so nobody can win by hiding in a corner.
+
+### Characters
+
+| Character | Perk |
+|---|---|
+| Wisp | Stamina loads 30% faster |
+| Bolt | 5% faster, 20% less stamina |
+| Bat | Echoes reach 20% farther |
+| Moth | Running trail is half as big |
+| Owl | Glow is 20% bigger |
+| Golem | 40% more stamina, 3% slower |
+
+### Maps
+
+Players vote in the lobby. A tie is settled at random. Every round builds a new maze.
+
+| Map | What's different |
+|---|---|
+| Old Ruins | Classic maze |
+| Ice Cavern | Open halls, and echoes go 20% farther |
+| Moss Temple | Hidden rooms, and echoes are 15% shorter |
+| Night Lab | Left and right halves mirror each other, with up to 5 power-ups instead of 3 |
+
+### Power-ups
+
+Touch a white gem to pick one up. You can hold one at a time.
+
+| Power-up | What it does |
+|---|---|
+| Silent run | No trail while running, for 8 seconds |
+| Decoy | Sends a fake echo from a spot far away from you |
+| Ghost | Echoes and glows can't show you, for 4 seconds |
 
 ## Run it on your computer
 
@@ -91,7 +131,7 @@ Press **G** in the game to switch each one on and off.
 | 8 | Subsurface scattering | Light glows through crystals, players and wall edges | An approximation: thin parts let more light through |
 | 9 | Particles | Dust floats in the air | 700 points that only show up when light touches them |
 | 10 | Volumetric light | Light shows up in the mist | Adds up the light at several steps along each line of sight |
-| 11 | Motion blur | Dashes feel fast | Smears the picture along the path of a fast player |
+| 11 | Motion blur | Running feels fast | Smears the picture along the path of a running player |
 | 12 | Colour grade | Film-like contrast and colour | A final pass over the whole picture |
 
 The game starts on High quality. If it runs below 40 frames a second for 3 seconds, it drops to Medium, then Low. Low turns off effects 7, 10 and 11.
@@ -110,7 +150,9 @@ Browser                                   Server (30 ticks a second)
 1. **The server decides everything.** Browsers only send key presses, so nobody can fake a position or a score.
 2. **You move instantly.** Your browser runs the same movement code as the server (`shared/movement.js`), then corrects itself when the server replies.
 3. **Other players move smoothly.** They are drawn 0.1 seconds in the past, blending between two updates.
-4. **Hidden players stay hidden.** While the hunt is on, the server leaves a player's position out of your update unless they are in your glow or lit by an echo. Reading the network traffic won't reveal them. Everyone can see everyone during the countdown, and caught players can watch the rest of the round.
+4. **Hidden players stay hidden.** While the hunt is on, the server leaves a player's position out of your update unless they are in your glow or lit by an echo. Ghost hides them from both. Reading the network traffic won't reveal them. Everyone can see everyone during the countdown, and caught players can watch the rest of the round.
+
+5. **Lost connections are forgiven.** If a player drops out during a match, the server keeps their place and score for 45 seconds. The browser reconnects by itself and proves who it is with a secret only that player was given.
 
 ## Project structure
 
@@ -120,12 +162,14 @@ public/          the web page
   js/view.js       Three.js scene, camera, players, reflection, mist
   js/shaders.js    GLSL shaders for the light and all 12 techniques
   js/effects.js    the list of techniques
+  js/models.js     characters and the look of each map
   js/sound.js      sounds made with the Web Audio API
 server/
   index.js         web server, WebSocket connections, game loop
   room.js          the game rules
 shared/          used by both the browser and the server
   config.js        speeds, times, points and colours
+  content.js       characters, maps, power-ups and quick chat phrases
   maze.js          maze generator
   movement.js      movement and wall collisions
 test/            automatic tests

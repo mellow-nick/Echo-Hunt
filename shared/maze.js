@@ -27,18 +27,20 @@ const shuffled = (list, random) => {
   return a;
 };
 
-export function generateMaze(random = Math.random) {
+// layout: 'maze' (classic), 'halls' (open), 'rooms' (maze with rooms) or
+// 'mirror' (the left half copied to the right).
+export function generateMaze(random = Math.random, layout = 'maze') {
   const g = Array.from({ length: ROWS }, () => Array(COLS).fill(1));
+  const lastCol = layout === 'mirror' ? (COLS - 1) / 2 : COLS - 2;
+  const inside = (c, r) => c > 0 && r > 0 && c <= lastCol && r < ROWS - 1;
 
   // 1. Carve a perfect maze (depth-first search).
   const stack = [[1, 1]];
   g[1][1] = 0;
   while (stack.length) {
     const [c, r] = stack[stack.length - 1];
-    const next = shuffled(DIRS, random).find(([dc, dr]) => {
-      const nc = c + dc * 2, nr = r + dr * 2;
-      return nc > 0 && nr > 0 && nc < COLS - 1 && nr < ROWS - 1 && g[nr][nc] === 1;
-    });
+    const next = shuffled(DIRS, random).find(([dc, dr]) =>
+      inside(c + dc * 2, r + dr * 2) && g[r + dr * 2][c + dc * 2] === 1);
     if (!next) { stack.pop(); continue; }
     const [dc, dr] = next;
     g[r + dr][c + dc] = 0;
@@ -48,20 +50,37 @@ export function generateMaze(random = Math.random) {
 
   // 2. Open every dead end so nobody can be trapped with no way out.
   for (let r = 1; r < ROWS - 1; r += 2) {
-    for (let c = 1; c < COLS - 1; c += 2) {
+    for (let c = 1; c <= lastCol; c += 2) {
       const walls = DIRS.filter(([dc, dr]) => g[r + dr][c + dc] === 1);
       if (walls.length < 3) continue;
-      const inside = shuffled(walls, random).find(([dc, dr]) =>
-        c + dc > 0 && r + dr > 0 && c + dc < COLS - 1 && r + dr < ROWS - 1);
-      if (inside) g[r + inside[1]][c + inside[0]] = 0;
+      const pick = shuffled(walls, random).find(([dc, dr]) => inside(c + dc, r + dr));
+      if (pick) g[r + pick[1]][c + pick[0]] = 0;
     }
   }
 
-  // 3. Knock out a few more walls to make extra loops.
+  // 3. Knock out more walls to make extra loops. Halls lose the most.
+  const chance = layout === 'halls' ? 0.5 : layout === 'mirror' ? 0.16 : 0.12;
   for (let r = 1; r < ROWS - 1; r++) {
-    for (let c = 1; c < COLS - 1; c++) {
-      if (g[r][c] === 1 && (r + c) % 2 === 1 && random() < 0.12) g[r][c] = 0;
+    for (let c = 1; c <= lastCol; c++) {
+      if (g[r][c] === 1 && (r + c) % 2 === 1 && random() < chance) g[r][c] = 0;
     }
+  }
+  if (layout === 'halls') {
+    for (let r = 2; r < ROWS - 1; r += 2) {
+      for (let c = 2; c < COLS - 1; c += 2) {
+        const alone = DIRS.every(([dc, dr]) => g[r + dr][c + dc] === 0);
+        if (alone && random() < 0.6) g[r][c] = 0;
+      }
+    }
+  }
+  if (layout === 'rooms') {
+    for (const [c, r] of shuffled([[3, 3], [11, 3], [19, 3], [3, 9], [11, 9], [19, 9]], random).slice(0, 4)) {
+      for (let y = r; y < r + 3; y++) for (let x = c; x < c + 5; x++) g[y][x] = 0;
+      g[r + 1][c + 2] = 1;   // a pillar to run around
+    }
+  }
+  if (layout === 'mirror') {
+    for (const row of g) for (let c = 0; c < lastCol; c++) row[COLS - 1 - c] = row[c];
   }
   return g.map((row) => row.join('')).join('');
 }

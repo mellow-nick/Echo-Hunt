@@ -52,7 +52,7 @@ wss.on('connection', (socket) => {
       rooms.set(code, new Room(code));
     }
     room = rooms.get(code);
-    player = room.add(msg.name, send);
+    player = room.join(msg.name, send, typeof msg.token === 'string' ? msg.token : '');
     if (!player) send({ t: 'error', text: `Room ${code} is full. Try another room code.` });
   });
 
@@ -61,8 +61,7 @@ wss.on('connection', (socket) => {
   socket.on('close', () => {
     clearInterval(limiter);
     if (!player) return;
-    room.remove(player.id);
-    if (!room.players.size) rooms.delete(room.code);
+    room.drop(player.id, send);
   });
 });
 
@@ -86,7 +85,10 @@ setInterval(() => {
   last = now;
   while (owed >= step) {
     owed -= step;
-    for (const room of rooms.values()) room.tick();
+    for (const room of rooms.values()) {
+      room.tick();
+      if (!room.players.size) rooms.delete(room.code);
+    }
   }
 }, step / 2);
 

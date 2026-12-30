@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../shared/config.js';
+import { CHARACTERS, MAPS, kitFor } from '../shared/content.js';
 import { generateMaze, isWall, openCells, worldToCell } from '../shared/maze.js';
 import { newBody, stepBody } from '../shared/movement.js';
 import { Room } from '../server/room.js';
@@ -13,7 +14,7 @@ function makeRoom(names, seed = 7) {
   const inbox = {};
   const players = names.map((n) => {
     inbox[n] = [];
-    return room.add(n, (m) => inbox[n].push(m));
+    return room.join(n, (m) => inbox[n].push(m));
   });
   return { room, players, inbox };
 }
@@ -24,8 +25,8 @@ const place = (p, spot) => { p.body.x = spot.x; p.body.z = spot.z; };
 const farPair = (room) => { const c = openCells(room.maze); return [c[0], c[c.length - 1]]; };
 
 test('every open cell can be reached and there are no dead ends', () => {
-  for (let seed = 1; seed <= 200; seed++) {
-    const maze = generateMaze(seeded(seed));
+  for (const { layout } of MAPS) for (let seed = 1; seed <= 150; seed++) {
+    const maze = generateMaze(seeded(seed), layout);
     const cells = openCells(maze);
     const seen = new Set([`${cells[0].col},${cells[0].row}`]);
     const queue = [cells[0]];
@@ -38,29 +39,32 @@ test('every open cell can be reached and there are no dead ends', () => {
         const key = `${col + dc},${row + dr}`;
         if (!seen.has(key)) { seen.add(key); queue.push({ col: col + dc, row: row + dr }); }
       }
-      assert.ok(exits >= 2, `dead end with seed ${seed}`);
+      assert.ok(exits >= 2, `dead end with ${layout} seed ${seed}`);
     }
     assert.equal(seen.size, cells.length);
   }
 });
 
-test('players never end up inside a wall, even while dashing', () => {
+test('players never end up inside a wall, even while running', () => {
   const random = seeded(3);
-  const maze = generateMaze(random);
-  const start = openCells(maze)[0];
-  const body = newBody(start.x, start.z);
-  let dir = { x: 1, z: 0 };
-  for (let i = 0; i < 20000; i++) {
-    if (i % 12 === 0) dir = { x: Math.round(random() * 2 - 1), z: Math.round(random() * 2 - 1) };
-    stepBody(body, { ...dir, dash: true, echo: false }, C.HUNTER_SPEED, maze);
-    const { col, row } = worldToCell(body.x, body.z);
-    assert.ok(!isWall(maze, col, row));
+  for (const { layout } of MAPS) {
+    const maze = generateMaze(random, layout);
+    const start = openCells(maze)[0];
+    const body = newBody(start.x, start.z);
+    let dir = { x: 1, z: 0 };
+    for (let i = 0; i < 8000; i++) {
+      if (i % 12 === 0) dir = { x: Math.round(random() * 2 - 1), z: Math.round(random() * 2 - 1) };
+      stepBody(body, { ...dir, run: true, echo: false }, kitFor('hunter', 1), maze);
+      const { col, row } = worldToCell(body.x, body.z);
+      assert.ok(!isWall(maze, col, row));
+    }
   }
 });
 
 test('a hidden player is left out of the update until an echo reaches them', () => {
   const { room, players: [hunter, runner] } = makeRoom(['Ana', 'Ben']);
   startHunt(room);
+  room.powers = [];
   const cells = openCells(room.maze);
   const a = cells[0];
   const b = cells.find((c) => Math.hypot(c.x - a.x, c.z - a.z) > 8 && Math.hypot(c.x - a.x, c.z - a.z) < 14);
@@ -135,6 +139,7 @@ test('flooding the server with inputs does not make a player faster', () => {
     const { room, players: [, runner] } = makeRoom(['Ana', 'Ben']);
     startHunt(room);
     room.maze = '0'.repeat(C.COLS * C.ROWS);
+    room.powers = [];
     place(runner, { x: -20, z: 8 });
     room.players.get(room.hunterId).body.z = -12;
     let s = 0;
@@ -163,9 +168,147 @@ test('bad input is ignored and names are cleaned', () => {
   const { room, players: [p, q] } = makeRoom(['Ana', 'Ana']);
   assert.equal(q.name, 'Ana 2');
   startHunt(room);
-  for (const msg of [null, 5, {}, { t: 'in' }, { t: 'in', s: 1, x: 'NaN', z: 1e99 }, { t: 'start' }]) room.handle(p.id, msg);
+  for (const msg of [null, 5, {}, { t: 'in' }, { t: 'in', s: 1, x: 'NaN', z: 1e99 }, { t: 'start' },
+    { t: 'pick', character: 99, map: 'x' }, { t: 'pick', character: '__proto__' }, { t: 'say', i: -1 }]) room.handle(p.id, msg);
   run(room, 0.2);
   assert.ok(Number.isFinite(p.body.x) && Number.isFinite(p.body.z));
-  for (let i = 0; i < 6; i++) room.add(`P${i}`, () => {});
-  assert.equal(room.add('Ninth', () => {}), null);
+  assert.equal(p.character, 0);
+  for (let i = 0; i < 6; i++) room.join(`P${i}`, () => {});
+  assert.equal(room.join('Ninth', () => {}), null);
+});
+
+test('running empties the stamina bar, then it loads again', () => {
+  const maze = '0'.repeat(C.COLS * C.ROWS);
+  const kit = kitFor('runner', 2);
+  const body = newBody(-20, 0);
+  const ticks = (n, input) => { for (let i = 0; i < n; i++) stepBody(body, { x: 0, z: 0, ...input }, kit, maze); };
+  const start = body.x;
+  ticks(30, { x: 1, run: true });
+  assert.ok(Math.abs(body.x - start - C.RUNNER_SPEED * C.SPRINT_MULTIPLIER) < 0.01, 'runs at sprint speed');
+  ticks(40, { z: 1, run: true });
+  assert.equal(body.tired, true);
+  const x = body.x;
+  ticks(15, { x: 1, run: true });
+  assert.ok(Math.abs(body.x - x - C.RUNNER_SPEED / 2) < 0.01, 'only walks while tired');
+  ticks(150, {});
+  assert.equal(body.stamina, 1);
+  assert.equal(body.tired, false);
+});
+
+test('running leaves a trail that lights you up, unless Silent run is on', () => {
+  const { room, players: [, runner], inbox } = makeRoom(['Ana', 'Ben']);
+  startHunt(room);
+  room.powers = [];
+  let s = 0;
+  const go = () => { inbox.Ana.length = 0; for (let i = 0; i < 20; i++) { room.handle(runner.id, { t: 'in', s: ++s, x: i % 2 ? 1 : -1, z: 0, r: 1 }); room.tick(); } return inbox.Ana.filter((m) => m.t === 'echo').length; };
+  assert.ok(go() >= 1);
+  assert.ok(runner.litUntil > room.time);
+  runner.body.stamina = 1;
+  runner.silentUntil = room.time + 5;
+  assert.equal(go(), 0);
+});
+
+test('power-ups: pick up, hold one, use it', () => {
+  const { room, players: [hunter, runner], inbox } = makeRoom(['Ana', 'Ben']);
+  startHunt(room);
+  const cells = openCells(room.maze);
+  place(hunter, cells[cells.length - 1]); place(runner, cells[0]);
+  room.powers = [{ ...cells[0] }];
+  run(room, 0.05);
+  assert.ok([0, 1, 2].includes(runner.power));
+  assert.equal(room.powers.length, 0);
+
+  runner.power = 1;   // Decoy
+  room.handle(runner.id, { t: 'in', s: 1, x: 0, z: 0, p: 1 });
+  room.tick();
+  const echo = inbox.Ana.filter((m) => m.t === 'echo').pop();
+  assert.equal(echo.id, runner.id);
+  assert.ok(Math.hypot(echo.x - runner.body.x, echo.z - runner.body.z) > 9);
+
+  runner.power = 2;   // Ghost
+  room.handle(runner.id, { t: 'in', s: 2, x: 0, z: 0, p: 1 });
+  room.tick();
+  runner.litUntil = room.time + 9;
+  assert.deepEqual(room.snapshotFor(hunter).p, [], 'hidden even when an echo hits');
+  run(room, C.GHOST_TIME + 0.1);
+  assert.equal(room.snapshotFor(hunter).p.length, 1);
+});
+
+test('Runners give off echoes in the final 20 seconds', () => {
+  const { room, players: [hunter, runner], inbox } = makeRoom(['Ana', 'Ben']);
+  startHunt(room);
+  const [a, b] = farPair(room);
+  place(hunter, a); place(runner, b);
+  run(room, C.ROUND_TIME - C.FINAL_TIME - 1);
+  assert.equal(inbox.Ana.filter((m) => m.t === 'echo').length, 0);
+  run(room, C.FINAL_TIME);
+  const pulses = inbox.Ana.filter((m) => m.t === 'echo');
+  assert.ok(pulses.length >= 4 && pulses.every((e) => e.id === runner.id));
+});
+
+test('reconnecting gives you back your place and score', () => {
+  const { room, players: [, runner], inbox } = makeRoom(['Ana', 'Ben', 'Cy']);
+  startHunt(room);
+  runner.score = 7;
+  const { token } = inbox.Ben.find((m) => m.t === 'welcome');
+  assert.ok(!JSON.stringify(inbox.Ana).includes(token), 'the secret is never shown to others');
+  room.drop(runner.id, runner.send);
+  run(room, 5);
+  assert.equal(room.phase, 'hunt');
+  assert.equal(room.join('Mallory', () => {}, 'wrong-token').score, 0);
+  const got = [];
+  const again = room.join('Ben', (m) => got.push(m), token);
+  assert.equal(again.id, runner.id);
+  assert.equal(again.score, 7);
+  assert.ok(got.some((m) => m.t === 'round'));
+
+  room.drop(runner.id, runner.send);
+  run(room, C.AWAY_TIME + 1);
+  assert.equal(room.players.has(runner.id), false);
+});
+
+test('an old connection closing late does not remove a player who is back', () => {
+  const { room, players: [, runner], inbox } = makeRoom(['Ana', 'Ben']);
+  startHunt(room);
+  const oldSend = runner.send;
+  run(room, 7);   // silent for 7 seconds, so the old connection counts as dead
+  room.join('Ben', () => {}, inbox.Ben.find((m) => m.t === 'welcome').token);
+  room.drop(runner.id, oldSend);
+  assert.equal(runner.online, true);
+});
+
+test('the round ends if the Hunter stays away', () => {
+  const { room, players: [hunter] } = makeRoom(['Ana', 'Ben', 'Cy']);
+  startHunt(room);
+  room.drop(hunter.id, hunter.send);
+  run(room, C.AWAY_HUNTER_TIME + 0.2);
+  assert.equal(room.phase, 'results');
+});
+
+test('the most voted map is played and characters change your kit', () => {
+  const { room, players: [a, b, c] } = makeRoom(['Ana', 'Ben', 'Cy']);
+  room.handle(a.id, { t: 'pick', map: 0, character: 1 });
+  room.handle(b.id, { t: 'pick', map: 2 });
+  room.handle(c.id, { t: 'pick', map: 2, character: 4 });
+  startHunt(room);
+  assert.equal(room.map, 2);
+  assert.ok(a.kit.speed > C.HUNTER_SPEED);
+  assert.ok(c.kit.glow > C.GLOW_RUNNER);
+  assert.equal(CHARACTERS.length, 6);
+});
+
+test('quick chat reaches everyone but cannot be spammed', () => {
+  const { room, players: [a], inbox } = makeRoom(['Ana', 'Ben']);
+  for (let i = 0; i < 5; i++) room.handle(a.id, { t: 'say', i: 1 });
+  assert.equal(inbox.Ben.filter((m) => m.t === 'say').length, 1);
+});
+
+test('awards go to the right players', () => {
+  const { room, players: [a, b] } = makeRoom(['Ana', 'Ben']);
+  a.stats.tags = 2; b.stats.crystals = 1; a.stats.echoes = 3;
+  const list = Object.fromEntries(room.makeAwards().map((w) => [w.title, w]));
+  assert.deepEqual(list['Top Hunter'], { title: 'Top Hunter', who: ['Ana'], detail: '2 tags' });
+  assert.equal(list['Crystal Collector'].detail, '1 crystal');
+  assert.equal(list['Loudest Player'].detail, '3 echoes');
+  assert.equal(list.Trickster, undefined);
 });

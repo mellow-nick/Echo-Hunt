@@ -1,7 +1,9 @@
 import * as C from '/shared/config.js';
+import { CHARACTERS, MAPS, PHRASES, POWERS, kitFor } from '/shared/content.js';
 import { generateMaze, openCells } from '/shared/maze.js';
 import { newBody, stepBody } from '/shared/movement.js';
 import { EFFECTS } from './effects.js';
+import { characterPortraits, mapPictures } from './models.js';
 import { View } from './view.js';
 import * as sound from './sound.js';
 
@@ -12,9 +14,10 @@ const game = {
   id: 0, room: '', phase: 'join', players: [], host: 0, round: 0, rounds: 0,
   maze: '', hunter: 0, left: 0, danger: 0, crystalBits: 0,
   body: null, before: null, pending: [], seq: 0, slipX: 0, slipZ: 0,
-  others: new Map(), clockOffset: null, ping: null,
+  others: new Map(), clockOffset: null, ping: null, power: [null, 0, 0], awards: [],
 };
 const me = () => game.players.find((p) => p.id === game.id);
+const myKit = () => kitFor(me()?.role, me()?.character);
 const colorOf = (p) => (p.id === game.hunter && p.role === 'hunter' ? C.HUNTER_COLOR : C.COLORS[p.color]);
 
 let view;
@@ -30,11 +33,20 @@ try {
 
 let socket, joinAs = null;
 
+// The server gives each player a secret. Sending it back after a dropped
+// connection (or a page refresh) returns you to your place with your score.
+function remember(key, value) {
+  try {
+    if (value !== undefined) sessionStorage.setItem(key, value);
+    return sessionStorage.getItem(key) ?? '';
+  } catch { return ''; }
+}
+
 function connect() {
   socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   socket.onopen = () => {
     $('offline').classList.remove('on');
-    send({ t: 'join', ...joinAs });
+    send({ t: 'join', ...joinAs, token: remember('echo-hunt-place') });
   };
   socket.onmessage = (e) => { const m = JSON.parse(e.data); on[m.t]?.(m); };
   socket.onclose = () => {
@@ -55,14 +67,15 @@ const on = {
     showScreen();
   },
   welcome(m) {
-    Object.assign(game, { id: m.id, room: m.room, pending: [], body: null, clockOffset: null });
+    Object.assign(game, { id: m.id, room: m.room, pending: [], body: null, clockOffset: null, seq: Math.max(game.seq, m.ack) });
+    remember('echo-hunt-place', m.token);
     history.replaceState(null, '', `?room=${m.room}`);
     send({ t: 'ping', c: performance.now() });
   },
   pong(m) { game.ping = Math.round(performance.now() - m.c); },
   roster(m) {
     const wasPhase = game.phase;
-    Object.assign(game, { phase: m.phase, players: m.players, host: m.host, round: m.round, rounds: m.rounds });
+    Object.assign(game, { phase: m.phase, players: m.players, host: m.host, round: m.round, rounds: m.rounds, awards: m.awards });
     if (m.phase === 'hunt' && wasPhase === 'countdown') {
       sound.countSound(true);
       announce(me()?.role === 'hunter' ? 'Hunt' : 'Run', '', 900);
@@ -76,8 +89,11 @@ const on = {
     Object.assign(game, { maze: m.maze, hunter: m.hunter, round: m.round, body: null, pending: [], danger: 0 });
     game.others.clear();
     view.clearAvatars();
+    view.setTheme(m.map);
     view.setMaze(m.maze);
     view.setCrystals(m.crystals);
+    view.setPowers(m.powers);
+    game.map = m.map;
     // Two free pulses show everyone the new maze before the hunt starts.
     view.addEcho(0, 0, 44, '#8fb6bd');
     setTimeout(() => { if (game.phase === 'countdown') view.addEcho(0, 0, 44, '#8fb6bd'); }, 2200);
@@ -88,7 +104,7 @@ const on = {
     game.clockOffset = game.clockOffset === null || Math.abs(offset - game.clockOffset) > 1
       ? offset : game.clockOffset + (offset - game.clockOffset) * 0.1;
     if (game.phase === 'countdown') countdown(game.left, m.left);
-    Object.assign(game, { left: m.left, danger: m.danger, crystalBits: m.c });
+    Object.assign(game, { left: m.left, danger: m.danger, crystalBits: m.c, power: m.power });
 
     for (const [id, x, z] of m.p) {
       let track = game.others.get(id);
@@ -104,10 +120,28 @@ const on = {
     if (!p) return;
     view.addEcho(m.x, m.z, m.r, colorOf(p));
     const ear = game.body ?? { x: 0, z: 0 };
-    sound.echoSound(m.id === game.hunter, m.r < C.ECHO_RADIUS, Math.hypot(m.x - ear.x, m.z - ear.z), (m.x - ear.x) / 20);
+    sound.echoSound(m.id === game.hunter, !!m.s, Math.hypot(m.x - ear.x, m.z - ear.z), (m.x - ear.x) / 20);
+  },
+  powers(m) { view.setPowers(m.list); },
+  say(m) {
+    const p = game.players.find((q) => q.id === m.id);
+    if (!p || !PHRASES[m.i]) return;
+    view.say(m.id, PHRASES[m.i]);
+    addToFeed(PHRASES[m.i], p);
   },
   event(m) {
-    if (m.kind === 'crystal') {
+    if (m.kind === 'power') {
+      view.burst(m.x, m.z, '#d8ccff', 22);
+      sound.crystalSound();
+      announce('', `${POWERS[m.power].name}: ${POWERS[m.power].what}. Press Q to use it`, 2600);
+    } else if (m.kind === 'used') {
+      announce('', m.power === 1 ? 'Decoy sent' : `${POWERS[m.power].name} is on`, 1200);
+    } else if (m.kind === 'final') {
+      sound.countSound(true);
+      announce('Final 20 seconds', me()?.role === 'hunter' ? 'Runners can no longer stay silent.' : 'You now give off echoes. Keep moving!', 2600);
+    } else if (['away', 'back', 'left'].includes(m.kind)) {
+      if (m.name !== me()?.name) addToFeed(`${m.name} ${{ away: 'lost connection', back: 'is back', left: 'left the game' }[m.kind]}`);
+    } else if (m.kind === 'crystal') {
       view.burst(m.x, m.z, C.CRYSTAL_COLOR, 18);
       sound.crystalSound();
     } else if (m.kind === 'tag') {
@@ -149,8 +183,8 @@ function correctMe(truth) {
   const { ack, ...body } = truth;
   const old = game.body;
   game.pending = game.pending.filter((i) => i.s > ack);
-  const speed = me()?.role === 'hunter' ? C.HUNTER_SPEED : C.RUNNER_SPEED;
-  for (const i of game.pending) stepBody(body, { x: i.x, z: i.z, dash: i.d, echo: i.e }, speed, game.maze);
+  const kit = myKit();
+  for (const i of game.pending) stepBody(body, { x: i.x, z: i.z, run: i.r, echo: i.e }, kit, game.maze);
   if (old) {
     const dx = old.x - body.x, dz = old.z - body.z;
     if (Math.hypot(dx, dz) < 3) { game.slipX += dx; game.slipZ += dz; }
@@ -163,7 +197,8 @@ function correctMe(truth) {
 }
 
 const keys = new Set();
-const tapped = { dash: false, echo: false };
+const tapped = { echo: false, power: false };
+const touch = { x: 0, z: 0, run: false };   // filled in by the phone controls
 const typing = () => ['INPUT', 'BUTTON', 'SELECT'].includes(document.activeElement?.tagName) && game.phase !== 'hunt';
 const GAME_KEYS = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
@@ -173,7 +208,8 @@ addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.repeat) return;
   if (e.code === 'Space') tapped.echo = true;
-  if (e.code === 'KeyE' || e.key === 'Shift') tapped.dash = true;
+  if (e.code === 'KeyQ') tapped.power = true;
+  if (/^Digit[1-6]$/.test(e.code)) send({ t: 'say', i: Number(e.code[5]) - 1 });
   if (e.code === 'KeyG') $('effects').classList.toggle('on');
   if (e.code === 'KeyM') announce('', sound.toggleMute() ? 'Sound off' : 'Sound on', 900);
 });
@@ -181,21 +217,21 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
 function gameTick() {
-  if (game.phase !== 'hunt' || !game.body) { tapped.dash = tapped.echo = false; return; }
+  if (game.phase !== 'hunt' || !game.body) { tapped.power = tapped.echo = false; return; }
   const held = (...codes) => (codes.some((c) => keys.has(c)) ? 1 : 0);
   const input = {
     t: 'in', s: ++game.seq,
-    x: held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft'),
-    z: held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp'),
-    d: tapped.dash ? 1 : 0, e: tapped.echo ? 1 : 0,
+    x: held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') || touch.x,
+    z: held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp') || touch.z,
+    r: held('ShiftLeft', 'ShiftRight', 'KeyE') || (touch.run ? 1 : 0),
+    e: tapped.echo ? 1 : 0, p: tapped.power ? 1 : 0,
   };
-  tapped.dash = tapped.echo = false;
+  tapped.power = tapped.echo = false;
   send(input);
   game.pending.push(input);
   if (game.pending.length > 60) game.pending.shift();
   game.before = { x: game.body.x, z: game.body.z };
-  const speed = me()?.role === 'hunter' ? C.HUNTER_SPEED : C.RUNNER_SPEED;
-  stepBody(game.body, { x: input.x, z: input.z, dash: input.d, echo: input.e }, speed, game.maze);
+  stepBody(game.body, { x: input.x, z: input.z, run: input.r, echo: input.e }, myKit(), game.maze);
 }
 
 // Where was this player 0.1 s ago? Blend between the two nearest updates.
@@ -233,7 +269,7 @@ function frame(ms) {
     view.addEcho(spot.x, spot.z, C.ECHO_RADIUS, colors[Math.floor(Math.random() * colors.length)]);
   }
 
-  const looks = new Map(game.players.map((p) => [p.id, { name: p.name, color: colorOf(p), hunter: p.role === 'hunter' }]));
+  const looks = new Map(game.players.map((p) => [p.id, { name: p.name, color: colorOf(p), hunter: p.role === 'hunter', character: p.character }]));
   const others = new Map();
   let self = null;
   if (!menu) {
@@ -250,7 +286,7 @@ function frame(ms) {
         id: game.id,
         x: game.before.x + (game.body.x - game.before.x) * k + game.slipX,
         z: game.before.z + (game.body.z - game.before.z) * k + game.slipZ,
-        glow: me()?.role === 'hunter' ? C.GLOW_HUNTER : C.GLOW_RUNNER,
+        ghost: game.power[2] > 0,
       };
     }
   }
@@ -286,7 +322,11 @@ function frame(ms) {
 // ---------- text on screen ----------
 
 function showScreen() {
-  document.body.dataset.screen = { join: 'join', lobby: 'lobby', final: 'lobby' }[game.phase] ?? 'game';
+  const next = { join: 'join', lobby: 'lobby', final: 'lobby' }[game.phase] ?? 'game';
+  const changed = document.body.dataset.phase !== game.phase;
+  document.body.dataset.phase = game.phase;
+  document.body.dataset.screen = next;
+  if (changed) $('panel').scrollTop = 0;
 }
 
 function dot(p) {
@@ -302,7 +342,7 @@ function drawRoster() {
 
   $('chips').replaceChildren(...byScore.map((p) => {
     const li = document.createElement('li');
-    li.className = `${p.role} ${p.role === 'runner' && !p.alive ? 'out' : ''} ${p.id === game.id ? 'me' : ''}`;
+    li.className = `${p.online ? '' : 'away'} ${p.role} ${p.role === 'runner' && !p.alive ? 'out' : ''} ${p.id === game.id ? 'me' : ''}`;
     li.style.setProperty('--c', colorOf(p));
     li.append(dot(p), text('span', p.name, 'who'));
     if (p.role === 'runner') {
@@ -312,6 +352,7 @@ function drawRoster() {
       li.append(gems);
     }
     li.append(text('b', p.score));
+    if (!p.online) li.append(text('small', 'reconnecting'));
     return li;
   }));
 
@@ -320,7 +361,8 @@ function drawRoster() {
   $('lobby-list').replaceChildren(...list.map((p) => {
     const li = document.createElement('li');
     const tags = [p.id === game.id && 'you', p.id === game.host && 'host'].filter(Boolean).join(', ');
-    li.append(dot(p), text('span', p.name), text('small', tags));
+    const face = Object.assign(document.createElement('img'), { src: portraits[p.character], alt: CHARACTERS[p.character].name });
+    li.append(dot(p), face, text('span', p.name), text('small', tags));
     if (final) li.append(text('b', p.score));
     return li;
   }));
@@ -329,6 +371,16 @@ function drawRoster() {
   $('lobby-title').textContent = final
     ? (winners.length > 1 ? `Draw between ${winners.join(' and ')}` : `${winners[0]} wins the match`)
     : `Room ${game.room}`;
+  $('awards').replaceChildren(...game.awards.map((a) => {
+    const li = document.createElement('li');
+    li.append(text('small', a.title), text('span', a.who.join(', ')), text('b', a.detail));
+    return li;
+  }));
+  characterCards.forEach((c, i) => c.setAttribute('aria-pressed', me()?.character === i));
+  mapCards.forEach((c, i) => {
+    c.setAttribute('aria-pressed', me()?.vote === i);
+    c.querySelector('.votes').replaceChildren(...game.players.filter((p) => p.vote === i).map(dot));
+  });
   const enough = game.players.length >= C.MIN_PLAYERS, host = game.id === game.host;
   $('start').hidden = !host;
   $('start').disabled = !enough;
@@ -358,7 +410,33 @@ function drawBars() {
     $(id).lastElementChild.style.transform = `scaleX(${game.body ? 1 - wait / full : 0})`;
   };
   meter('echo-meter', game.body?.echoWait ?? 0, C.ECHO_COOLDOWN);
-  meter('dash-meter', game.body?.dashWait ?? 0, C.DASH_COOLDOWN);
+  meter('run-meter', 1 - (game.body?.stamina ?? 1), 1);
+  $('run-meter').classList.toggle('ready', !!game.body && !game.body.tired);
+  $('run-meter').classList.toggle('tired', !!game.body?.tired);
+  $('t-run').style.setProperty('--full', game.body?.stamina ?? 1);
+  $('t-run').classList.toggle('tired', !!game.body?.tired);
+  $('t-echo').style.setProperty('--full', 1 - (game.body?.echoWait ?? 0) / C.ECHO_COOLDOWN);
+
+  const [held, silent, ghost] = game.power;
+  const label = silent > 0 ? `Silent run ${Math.ceil(silent)}s` : ghost > 0 ? `Ghost ${Math.ceil(ghost)}s`
+    : held !== null ? POWERS[held].name : 'No power-up';
+  if ($('power-name').textContent !== label) $('power-name').textContent = label;
+  $('power-slot').classList.toggle('ready', !!game.body && (held !== null || silent > 0 || ghost > 0));
+  $('t-power').textContent = held !== null ? POWERS[held].name : 'Power';
+  $('t-power').disabled = held === null;
+}
+
+function addToFeed(message, player) {
+  const line = document.createElement('p');
+  if (player) {
+    const name = Object.assign(document.createElement('b'), { textContent: `${player.name}: ` });
+    name.style.color = `color-mix(in srgb, ${colorOf(player)} 60%, white)`;
+    line.append(name);
+  }
+  line.append(message);
+  $('feed').append(line);
+  while ($('feed').children.length > 4) $('feed').firstChild.remove();
+  setTimeout(() => line.remove(), 5000);
 }
 
 let announceTimer;
@@ -407,6 +485,79 @@ $('all-off').addEventListener('click', () => { view.fx.fill(0); view.bloom.enabl
 $('all-on').addEventListener('click', () => { view.fx.fill(1); view.bloom.enabled = true; syncBoxes(); $('all-on').blur(); });
 $('effects-close').addEventListener('click', () => { $('effects').classList.remove('on'); $('effects-close').blur(); });
 
+// ---------- characters, maps and quick chat ----------
+
+const portraits = view ? characterPortraits('#8fd8e6') : CHARACTERS.map(() => '');
+const card = (picture, name, detail, onClick) => {
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: 'card' });
+  const img = Object.assign(document.createElement('img'), { src: picture, alt: '' });
+  const words = document.createElement('span');
+  words.append(Object.assign(document.createElement('strong'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: detail }));
+  b.append(img, words);
+  b.addEventListener('click', () => { onClick(); b.blur(); });
+  return b;
+};
+const characterCards = CHARACTERS.map((c, i) => card(portraits[i], c.name, c.perk, () => send({ t: 'pick', character: i })));
+$('characters').append(...characterCards);
+
+const pictures = mapPictures();
+const mapCards = MAPS.map((map, i) => {
+  const c = card(pictures[i], map.name, map.rule, () => {
+    send({ t: 'pick', map: i });
+    view.setTheme(i);                     // show the map behind the menu
+    view.setMaze(generateMaze(Math.random, map.layout));
+  });
+  c.append(Object.assign(document.createElement('span'), { className: 'votes' }));
+  return c;
+});
+$('maps').append(...mapCards);
+
+for (const row of document.querySelectorAll('.phrases')) {
+  row.append(...PHRASES.map((words, i) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: words });
+    b.addEventListener('click', () => { send({ t: 'say', i }); b.blur(); $('chat').classList.remove('on'); });
+    return b;
+  }));
+}
+
+// ---------- phone controls ----------
+
+function useTouch() { document.body.classList.add('touch'); }
+if (matchMedia('(pointer: coarse)').matches) useTouch();
+addEventListener('touchstart', useTouch, { once: true, passive: true });
+
+const stick = $('stick');
+let stickId = null, stickAt = null;
+stick.addEventListener('pointerdown', (e) => {
+  if (stickId !== null) return;
+  stickId = e.pointerId;
+  stickAt = { x: e.clientX, y: e.clientY };
+  stick.setPointerCapture(e.pointerId);
+  $('stick-base').style.cssText = `left:${e.clientX}px;top:${e.clientY}px;opacity:1`;
+});
+stick.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== stickId) return;
+  const dx = e.clientX - stickAt.x, dy = e.clientY - stickAt.y, d = Math.hypot(dx, dy), far = Math.min(d, 46);
+  touch.x = d > 12 ? dx / d : 0;
+  touch.z = d > 12 ? dy / d : 0;
+  $('stick-knob').style.transform = d ? `translate(${(dx / d) * far}px, ${(dy / d) * far}px)` : '';
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  stick.addEventListener(type, (e) => {
+    if (e.pointerId !== stickId) return;
+    stickId = null;
+    touch.x = touch.z = 0;
+    $('stick-base').style.opacity = 0;
+    $('stick-knob').style.transform = '';
+  });
+}
+$('t-echo').addEventListener('pointerdown', () => { tapped.echo = true; });
+$('t-power').addEventListener('pointerdown', () => { tapped.power = true; });
+$('t-run').addEventListener('pointerdown', (e) => { touch.run = true; $('t-run').setPointerCapture(e.pointerId); });
+for (const type of ['pointerup', 'pointercancel']) $('t-run').addEventListener(type, () => { touch.run = false; });
+for (const id of ['t-chat', 'chat-open']) $(id).addEventListener('click', () => { $('chat').classList.toggle('on'); $(id).blur(); });
+addEventListener('contextmenu', (e) => { if (document.body.classList.contains('touch')) e.preventDefault(); });
+
 // ---------- menus ----------
 
 const saved = (() => { try { return localStorage.getItem('echo-hunt-name') ?? ''; } catch { return ''; } })();
@@ -438,5 +589,6 @@ if (view) {
   view.setMaze(demoMaze);
   const asked = new URLSearchParams(location.search).get('quality');
   if (['high', 'medium', 'low'].includes(asked)) { pickedQuality = true; setQuality(asked); }
+  else if (document.body.classList.contains('touch')) setQuality('medium');
   requestAnimationFrame(frame);
 }

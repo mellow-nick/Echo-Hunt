@@ -16,10 +16,13 @@ export const PLAYER_RADIUS = 0.55;
 export const RUNNER_SPEED = 5.6;
 export const HUNTER_SPEED = 6.3;
 
-export const DASH_MULTIPLIER = 2.1;
-export const DASH_TIME = 0.35;
-export const DASH_COOLDOWN = 2.5;
-export const DASH_ECHO_RADIUS = 4.5;  // the small trail a dash leaves behind
+// Sprint: hold Shift to run. The stamina bar empties, then loads again.
+export const SPRINT_MULTIPLIER = 1.55;
+export const STAMINA_TIME = 2.2;      // seconds of running on a full bar
+export const STAMINA_REFILL = 4.5;    // seconds to fill an empty bar
+export const STAMINA_RESTART = 0.35;  // after running out, wait until the bar is this full
+export const TRAIL_RADIUS = 4;        // running leaves a trail of small echoes
+export const TRAIL_GAP = 0.4;
 
 export const ECHO_SPEED = 15;         // how fast the ring spreads
 export const ECHO_RADIUS = 17;        // how far it reaches
@@ -37,6 +40,18 @@ export const POINTS_TAG = 2;
 export const POINTS_CRYSTAL = 1;
 export const POINTS_SURVIVE = 3;
 
+// The end of a round: Runners can no longer hide in silence.
+export const FINAL_TIME = 20;
+export const FINAL_PULSE_GAP = 4;
+export const FINAL_PULSE_RADIUS = 6;
+
+export const POWER_RESPAWN = 12;      // seconds before a new power-up appears
+export const SILENT_TIME = 8;
+export const GHOST_TIME = 4;
+
+export const AWAY_TIME = 45;          // how long a disconnected player's place is kept
+export const AWAY_HUNTER_TIME = 10;   // the round can't wait that long for the Hunter
+
 export const COUNTDOWN_TIME = 4;
 export const ROUND_TIME = 90;
 export const RESULTS_TIME = 6;
@@ -44,7 +59,7 @@ export const RESULTS_TIME = 6;
 // Runner colours. Red is kept for the Hunter and gold for crystals.
 export const COLORS = [
   '#5ee7df', '#7aa8ff', '#ff8ad1', '#a6e85c',
-  '#b890ff', '#f2f4ef', '#35c98e', '#ff9fb2',
+  '#b890ff', '#cdd8dd', '#35c98e', '#ff9fb2',
 ];
 export const HUNTER_COLOR = '#ff4a2e';
 export const CRYSTAL_COLOR = '#ffc24d';

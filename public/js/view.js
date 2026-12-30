@@ -6,11 +6,13 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as C from '/shared/config.js';
+import { kitFor } from '/shared/content.js';
 import { cellToWorld, isWall } from '/shared/maze.js';
+import { THEMES, characterShapes, hunterCrown, playerMaterial } from './models.js';
 import { FX } from './effects.js';
 import {
   MAX_ECHOES, MAX_LAMPS, crystalShader, dustShader, finalShader, floorShader, heightShader, mistShader,
-  normalShader, playerShader, skyShader, wallShader,
+  normalShader, skyShader, wallShader,
 } from './shaders.js';
 
 const WALL_HEIGHT = 1.2;
@@ -55,11 +57,19 @@ export class View {
       uLampColor: list(MAX_LAMPS, () => new THREE.Color()),
       uLampCount: { value: 0 },
       uField: { value: null },
-      uSky: { value: this.paint(skyShader, {}, 1024, 512) },
+      uSky: { value: this.paint(skyShader, {}, 1024, 512).texture },
       uMoon: { value: 0 },
+      uSkyTint: { value: new THREE.Color() },
       uTime: { value: 0 },
     };
-    const floorStone = this.paintStone(0, 9), wallStone = this.paintStone(1, 7);
+    // Stone colours and textures change with the map, see setTheme.
+    this.tints = { uTintLow: { value: new THREE.Color() }, uTintHigh: { value: new THREE.Color() } };
+    this.floorStone = { value: null };
+    this.wallStone = { value: null };
+    this.floorScale = { value: 9 };
+    this.wallScale = { value: 6 };
+    this.painted = [];
+    this.setTheme(0);
     this.mirror = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
     this.mist = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
     this.echoes = [];
@@ -69,13 +79,13 @@ export class View {
       new THREE.PlaneGeometry(HALF_W * 2, HALF_D * 2).rotateX(-Math.PI / 2),
       new THREE.ShaderMaterial({
         ...floorShader,
-        uniforms: { ...this.light, uStone: { value: floorStone }, uMirror: { value: this.mirror.texture }, uScreen: { value: new THREE.Vector2() } },
+        uniforms: { ...this.light, ...this.tints, uStone: this.floorStone, uScale: this.floorScale, uMirror: { value: this.mirror.texture }, uScreen: { value: new THREE.Vector2() } },
       }),
     );
     this.floor = floor;
     this.scene.add(floor);
 
-    this.wallMaterial = new THREE.ShaderMaterial({ ...wallShader, uniforms: { ...this.light, uStone: { value: wallStone } } });
+    this.wallMaterial = new THREE.ShaderMaterial({ ...wallShader, uniforms: { ...this.light, ...this.tints, uStone: this.wallStone, uScale: this.wallScale } });
     this.crystalUniforms = { ...this.light, uColor: { value: new THREE.Color(C.CRYSTAL_COLOR) }, uBase: { value: 0 } };
     this.crystals = new THREE.InstancedMesh(
       crystalShape(),
@@ -87,8 +97,16 @@ export class View {
     this.crystalSpots = [];
     this.world.add(this.crystals);
 
-    this.sphere = new THREE.SphereGeometry(C.PLAYER_RADIUS, 24, 16);
-    this.spike = spikyShape();
+    // Power-ups: a white gem that everyone can always faintly see.
+    this.powerUniforms = { ...this.light, uColor: { value: new THREE.Color('#d8ccff') }, uBase: { value: 0.4 } };
+    this.powers = new THREE.InstancedMesh(
+      powerShape(), new THREE.ShaderMaterial({ ...crystalShader, uniforms: this.powerUniforms }), 8,
+    );
+    this.powers.frustumCulled = false;
+    this.powers.count = 0;
+    this.powerSpots = [];
+    this.world.add(this.powers);
+
     this.halo = haloTexture();
     this.selfRing = new THREE.Mesh(
       new THREE.RingGeometry(0.82, 0.92, 40).rotateX(-Math.PI / 2),
@@ -102,7 +120,7 @@ export class View {
     this.mistPass = new FullScreenQuad(new THREE.ShaderMaterial({
       ...mistShader,
       uniforms: {
-        ...this.light, uStone: { value: wallStone }, uSteps: { value: 7 },
+        ...this.light, uStone: this.wallStone, uSteps: { value: 7 },
         uUnproject: { value: new THREE.Matrix4() }, uEye: { value: this.camera.position },
       },
       depthTest: false,
@@ -150,12 +168,30 @@ export class View {
     this.renderer.setRenderTarget(null);
     quad.material.dispose();
     quad.dispose();
-    return target.texture;
+    return target;
   }
 
-  paintStone(wall, strength) {
-    const height = this.paint(heightShader, { uWall: { value: wall } }, 1024, 1024, false);
-    return this.paint(normalShader, { uHeight: { value: height }, uStrength: { value: strength } }, 1024, 1024);
+  paintStone(wall, style, strength) {
+    const height = this.paint(heightShader, { uWall: { value: wall }, uStyle: { value: style } }, 1024, 1024, false);
+    const stone = this.paint(normalShader, { uHeight: { value: height.texture }, uStrength: { value: strength } }, 1024, 1024);
+    height.dispose();
+    this.painted.push(stone);
+    return stone.texture;
+  }
+
+  // Repaints the stone and changes the colours for a map.
+  setTheme(map) {
+    if (this.theme === map) return;
+    this.theme = map;
+    const t = THEMES[map];
+    for (const old of this.painted.splice(0)) old.dispose();
+    this.floorStone.value = this.paintStone(0, t.style, 9);
+    this.wallStone.value = this.paintStone(1, t.style, 7);
+    this.floorScale.value = t.floorScale;
+    this.wallScale.value = t.wallScale;
+    this.tints.uTintLow.value.set(t.low);
+    this.tints.uTintHigh.value.set(t.high);
+    this.light.uSkyTint.value.set(t.sky);
   }
 
   // A small map of the maze that stores, for every spot, how far the nearest wall
@@ -221,7 +257,8 @@ export class View {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
 
-    const top = 1 - (2 * 76) / h, bottom = -1 + (2 * 80) / h;
+    const small = h < 520;      // phones held sideways
+    const top = 1 - (2 * (small ? 40 : 76)) / h, bottom = -1 + (2 * (small ? 6 : 80)) / h;
     const corners = [-1, 1].flatMap((x) => [-1, 1].map((z) => new THREE.Vector3(x * HALF_W, z < 0 ? WALL_HEIGHT : 0, z * HALF_D)));
     let near = 10, far = 280, aim = 0;
     for (let i = 0; i < 24; i++) {
@@ -273,6 +310,11 @@ export class View {
     this.crystals.count = list.length;
   }
 
+  setPowers(list) {
+    this.powerSpots = list;
+    this.powers.count = list.length;
+  }
+
   addEcho(x, z, radius, color) {
     this.echoes.push({ x, z, radius, age: 0, color: new THREE.Color(color) });
     if (this.echoes.length > MAX_ECHOES) this.echoes.shift();
@@ -282,15 +324,15 @@ export class View {
 
   avatar(id, look) {
     let a = this.avatars.get(id);
-    if (a && a.hunter === look.hunter && a.color === look.color && a.name === look.name) return a;
+    if (a && ['hunter', 'color', 'name', 'character'].every((k) => a[k] === look[k])) return a;
     if (a) this.removeAvatar(id);
-    const uniforms = {
-      uColor: { value: new THREE.Color(look.color) }, uAlpha: { value: 0 }, uSss: { value: 1 }, uTime: this.light.uTime,
-    };
-    const body = new THREE.Mesh(
-      look.hunter ? this.spike : this.sphere,
-      new THREE.ShaderMaterial({ ...playerShader, uniforms, transparent: true }),
-    );
+    const material = playerMaterial(look.color, this.light.uTime);
+    const body = new THREE.Group();
+    const model = new THREE.Mesh(characterShapes[look.character] ?? characterShapes[0], material);
+    model.scale.setScalar(1.25);
+    body.add(model);
+    const crown = look.hunter ? new THREE.Mesh(hunterCrown, material) : null;
+    if (crown) body.add(crown);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
       map: this.halo, color: look.color, transparent: true, opacity: 0, depthTest: false, blending: THREE.AdditiveBlending,
     }));
@@ -300,16 +342,25 @@ export class View {
     label.style.color = `color-mix(in srgb, ${look.color} 45%, white)`;
     this.labels.append(label);
     this.world.add(body, halo);
-    a = { ...look, body, halo, label, uniforms, alpha: 0, seen: false, x: 0, z: 0, vx: 0, vz: 0 };
+    a = { ...look, body, model, crown, halo, label, material, uniforms: material.uniforms, alpha: 0, seen: false, x: 0, z: 0, vx: 0, vz: 0, turn: 0 };
     this.avatars.set(id, a);
     return a;
+  }
+
+  // A speech bubble over a player. It only shows while you can see them.
+  say(id, text) {
+    const a = this.avatars.get(id);
+    if (!a) return;
+    a.label.dataset.say = text;
+    clearTimeout(a.quiet);
+    a.quiet = setTimeout(() => { delete a.label.dataset.say; }, 2500);
   }
 
   removeAvatar(id) {
     const a = this.avatars.get(id);
     if (!a) return;
     this.world.remove(a.body, a.halo);
-    a.body.material.dispose();
+    a.material.dispose();
     a.halo.material.dispose();
     a.label.remove();
     this.avatars.delete(id);
@@ -368,7 +419,7 @@ export class View {
 
   // frame = { self: {id,x,z,glow}|null, others: Map(id -> {x,z}), looks: Map, crystalBits, moon, seeCrystals }
   render(dt, now, frame) {
-    this.echoes = this.echoes.filter((e) => (e.age += dt) * C.ECHO_SPEED < e.radius + 30);
+    this.echoes = this.echoes.filter((e) => (e.age += dt) * C.ECHO_SPEED < e.radius + (e.radius < 8 ? 12 : 30));
     for (let i = 0; i < MAX_ECHOES; i++) {
       const e = this.echoes[i];
       const slot = this.light.uEcho.value[i];
@@ -387,6 +438,13 @@ export class View {
       this.crystals.setMatrixAt(i, m);
     });
     this.crystals.instanceMatrix.needsUpdate = true;
+    this.powerUniforms.uBase.value = 0.38 + 0.14 * Math.sin(now * 4);
+    this.powerSpots.forEach(([x, z], i) => {
+      q.setFromAxisAngle(up, -now * 2 + i * 2);
+      m.compose(new THREE.Vector3(x, 0.8 + Math.sin(now * 2.6 + i) * 0.12, z), q, new THREE.Vector3(1, 1, 1));
+      this.powers.setMatrixAt(i, m);
+    });
+    this.powers.instanceMatrix.needsUpdate = true;
 
     for (const a of this.avatars.values()) a.seen = false;
     const place = (id, x, z) => {
@@ -409,18 +467,24 @@ export class View {
       a.alpha += ((a.seen ? 1 : 0) - a.alpha) * (1 - Math.exp(-dt * (a.seen ? 18 : 6)));
       if (!a.seen && a.alpha < 0.02) { this.removeAvatar(id); continue; }
       a.body.position.set(a.x, 0.85 + Math.sin(now * 2.2 + id) * 0.06, a.z);   // hovering, so the reflection shows
-      if (a.hunter) a.body.rotation.y = now * 3;
-      if (a.hunter) a.body.rotation.x = now * 1.3;
-      a.uniforms.uAlpha.value = a.alpha;
+      // Turn towards the way they are moving, and lean into a run.
+      const pace = Math.hypot(a.vx, a.vz);
+      if (pace > 1) {
+        const want = Math.atan2(a.vx, a.vz);
+        a.turn += Math.atan2(Math.sin(want - a.turn), Math.cos(want - a.turn)) * (1 - Math.exp(-dt * 14));
+      }
+      a.model.rotation.set(Math.min(pace / 9, 1) * 0.35, a.turn, 0, 'YXZ');
+      if (a.crown) a.crown.rotation.y = now * 1.6;
+      const faint = id === frame.self?.id && frame.self.ghost ? 0.35 : 1;
+      a.uniforms.uAlpha.value = a.alpha * faint;
       a.uniforms.uSss.value = this.fx[FX.sss];
       if (lamps < MAX_LAMPS) {
         const own = id === frame.self?.id;
-        const size = own ? frame.self.glow : a.hunter ? C.GLOW_HUNTER : C.GLOW_RUNNER;
+        const size = kitFor(a.hunter ? 'hunter' : 'runner', a.character).glow;
         this.light.uLamp.value[lamps].set(a.x, a.z, size, a.alpha * (own ? 1.05 : 0.8));
         this.light.uLampColor.value[lamps++].copy(a.uniforms.uColor.value);
       }
-      const speed = Math.hypot(a.vx, a.vz);
-      if (speed > 7.5 && moves < MAX_LAMPS) {      // only dashes are this fast
+      if (pace > 7.5 && moves < MAX_LAMPS) {      // only running is this fast
         point.copy(a.body.position).project(this.camera);
         back.copy(a.body.position);
         back.x -= a.vx * 0.085; back.z -= a.vz * 0.085;
@@ -485,19 +549,12 @@ function crystalShape() {
     new THREE.OctahedronGeometry(0.4 * size).scale(0.72, 1.35, 0.72).rotateZ(lean).translate(x, y, x * 0.6)));
 }
 
-// A 20-sided ball with every side pulled out into a spike.
-function spikyShape() {
-  const base = new THREE.IcosahedronGeometry(C.PLAYER_RADIUS * 0.72).attributes.position;
-  const points = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  for (let i = 0; i < base.count; i += 3) {
-    a.fromBufferAttribute(base, i); b.fromBufferAttribute(base, i + 1); c.fromBufferAttribute(base, i + 2);
-    const tip = a.clone().add(b).add(c).setLength(C.PLAYER_RADIUS * 1.55);
-    for (const [p, q] of [[a, b], [b, c], [c, a]]) points.push(...p.toArray(), ...q.toArray(), ...tip.toArray());
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  g.computeVertexNormals();
-  return g;
+// Power-ups: a round gem inside a ring.
+function powerShape() {
+  return mergeGeometries([
+    new THREE.IcosahedronGeometry(0.27),
+    new THREE.TorusGeometry(0.46, 0.05, 6, 22).toNonIndexed(),
+  ]);
 }
 
 function haloTexture() {

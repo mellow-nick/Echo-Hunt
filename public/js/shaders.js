@@ -25,6 +25,7 @@ const common = /* glsl */ `
   uniform sampler2D uField;          // r = distance to the nearest wall, g = how enclosed a spot is
   uniform sampler2D uSky;
   uniform float uMoon;
+  uniform vec3 uSkyTint;
   uniform float uTime;
   const vec3 MOON_DIR = vec3(0.42, 0.80, -0.43);
 
@@ -64,7 +65,7 @@ const common = /* glsl */ `
   // [5] HDR SKY, looked up by direction. Rough surfaces read a blurrier copy.
   vec3 sky(vec3 d, float rough) {
     vec2 uv = vec2(atan(d.z, d.x) * 0.1591549 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.3183099 + 0.5);
-    return textureLod(uSky, uv, rough * 6.0).rgb;
+    return textureLod(uSky, uv, rough * 6.0).rgb * uSkyTint;
   }
 
   float shine(vec3 n, vec3 l, vec3 v, float rough) {
@@ -118,6 +119,9 @@ const common = /* glsl */ `
 // Turns a stored normal back into a direction. [2] NORMAL MAP
 const unpack = /* glsl */ `
   uniform sampler2D uStone;    // rg = normal, b = roughness, a = colour
+  uniform vec3 uTintLow, uTintHigh;   // each map has its own stone colours
+  uniform float uScale;
+  vec3 tint(float color) { return mix(uTintLow, uTintHigh, smoothstep(0.15, 0.6, color)); }
   vec3 stoneNormal(vec4 s) {
     vec2 xz = uFx[1] > 0.5 ? s.rg : vec2(0.0);
     return normalize(vec3(xz.x, sqrt(max(1.0 - dot(xz, xz), 0.05)), xz.y));
@@ -139,10 +143,10 @@ export const floorShader = {
     varying vec3 vWorld;
     void main() {
       vec2 p = vWorld.xz;
-      vec4 stone = texture2D(uStone, p / 9.0);
+      vec4 stone = texture2D(uStone, p / uScale);
       vec3 n = stoneNormal(stone);
       vec3 v = normalize(cameraPosition - vWorld);
-      float color = uFx[0] > 0.5 ? stone.a : 0.42;
+      vec3 color = uFx[0] > 0.5 ? stone.a * tint(stone.a) : vec3(0.42);
       float rough = uFx[2] > 0.5 ? stone.b : 0.75;             // [3] ROUGHNESS MAP
       float wet = 1.0 - rough;
       float ao = uFx[3] > 0.5 ? mix(1.0, 0.12, smoothstep(0.1, 0.62, field(p).g)) : 1.0;  // [4] AMBIENT OCCLUSION
@@ -199,10 +203,10 @@ export const wallShader = {
       bool top = vN.y > 0.5;
       bool alongX = abs(vN.z) > 0.5;
       vec2 uv = top ? pos.xz : (alongX ? vec2(pos.x, pos.y + pos.z) : vec2(pos.z, pos.y + pos.x));
-      vec4 stone = texture2D(uStone, uv / 6.0);
+      vec4 stone = texture2D(uStone, uv / uScale);
       vec3 t = stoneNormal(stone);
       vec3 n = top ? t : normalize(vN * t.y + (alongX ? vec3(t.x, t.z, 0.0) : vec3(0.0, t.z, t.x)));
-      float color = uFx[0] > 0.5 ? stone.a : 0.45;
+      vec3 color = uFx[0] > 0.5 ? stone.a * tint(stone.a) : vec3(0.45);
       float rough = uFx[2] > 0.5 ? mix(stone.b, 1.0, 0.25) : 0.75;
 
       Lit lit = gatherLight(pos, n, v, rough, pos.xz + vN.xz * 0.16);
@@ -266,8 +270,11 @@ export const crystalShader = {
 
 export const playerShader = {
   vertexShader: /* glsl */ `
+    attribute float aTone;
     varying vec3 vN, vView, vLocal;
+    varying float vTone;
     void main() {
+      vTone = aTone;
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       vLocal = position;
       vN = normalize(normalMatrix * normal);
@@ -278,14 +285,19 @@ export const playerShader = {
     uniform vec3 uColor;
     uniform float uAlpha, uSss, uTime;
     varying vec3 vN, vView, vLocal;
+    varying float vTone;
     void main() {
       float face = max(dot(normalize(vN), normalize(vView)), 0.0);
       float rim = pow(1.0 - face, 2.0);
       vec3 c = uColor * (0.75 + rim * 0.9);
       if (uSss > 0.5) {      // [8] a bright core glowing through a cloudy skin
         float cloud = 0.5 + 0.5 * sin(vLocal.x * 9.0 + sin(vLocal.y * 8.0 + uTime * 1.7) * 1.6 + vLocal.z * 7.0 - uTime);
-        c = uColor * (0.34 + 0.3 * cloud + rim * 0.75) + mix(uColor, vec3(1.0), 0.5) * pow(face, 3.0) * 0.95;
+        c = uColor * (0.34 + 0.3 * cloud + rim * 0.75) + mix(uColor, vec3(1.0), 0.3) * pow(face, 3.0) * 0.8;
       }
+      vec3 up = normalize(vec3(0.3, 0.8, 0.5));
+      c *= 0.62 + 0.5 * max(dot(normalize(vN), up), 0.0);     // a little shading so shapes read clearly
+      c *= min(vTone, 1.5);
+      if (vTone > 1.9) c = vec3(1.25);                         // eyes
       gl_FragColor = vec4(c, uAlpha);
       #include <colorspace_fragment>
     }`,
@@ -450,7 +462,7 @@ export const heightShader = {
   vertexShader: fullScreen,
   fragmentShader: /* glsl */ `
     ${noise}
-    uniform float uWall;
+    uniform float uWall, uStyle;   // style: 0 stone, 1 ice, 2 moss, 3 metal
     varying vec2 vUv;
     // Paving stones: x = distance to the crack between stones, y = a random number per stone
     vec2 stones(vec2 p, float period) {
@@ -472,19 +484,49 @@ export const heightShader = {
     void main() {
       float fine = layers(vUv * 12.0, 12.0), big = layers(vUv * 3.0, 3.0);
       if (uWall > 0.5) {
-        float ridge = 1.0 - abs(layers(vUv * 6.0 + big * 0.0, 6.0) * 2.0 - 1.0);
-        float h = ridge * 0.55 + fine * 0.5;
-        gl_FragColor = vec4(h, 0.55 + 0.4 * fine, 0.22 + 0.55 * h * fine + 0.12 * big, 1.0);
+        float ridge = 1.0 - abs(layers(vUv * 6.0, 6.0) * 2.0 - 1.0);
+        float h = ridge * 0.55 + fine * 0.5, rough = 0.55 + 0.4 * fine;
+        float color = 0.22 + 0.55 * h * fine + 0.12 * big;
+        if (uStyle > 2.5) {          // metal: long panels with lines between them
+          vec2 f = fract(vUv * vec2(2.0, 8.0));
+          float line = smoothstep(0.0, 0.05, min(f.y, 1.0 - f.y)) * smoothstep(0.0, 0.015, min(f.x, 1.0 - f.x));
+          h = line * 0.8 + fine * 0.06; rough = 0.3 + 0.25 * fine; color = (0.34 + 0.18 * big) * mix(0.4, 1.0, line);
+        } else if (uStyle > 1.5) {   // moss growing on rock
+          float moss = smoothstep(0.42, 0.6, layers(vUv * 5.0 + 0.0, 5.0));
+          h += moss * 0.25 * fine; color = mix(color + 0.16, 0.17 + 0.14 * fine, moss);
+        } else if (uStyle > 0.5) {   // ice: smooth and bright
+          h = ridge * 0.3 + fine * 0.12; rough = 0.12 + 0.3 * fine; color = 0.42 + 0.3 * ridge * big + 0.12 * fine;
+        }
+        gl_FragColor = vec4(h, rough, color, 1.0);
         return;
       }
-      vec2 st = stones(vUv * 7.0, 7.0);
+      if (uStyle > 2.5) {            // metal floor tiles with bolts
+        vec2 f = fract(vUv * 8.0), corner = min(f, 1.0 - f), id = floor(vUv * 8.0);
+        float tile = smoothstep(0.0, 0.035, min(corner.x, corner.y));
+        float bolt = smoothstep(0.035, 0.02, length(corner - 0.12));
+        float worn = smoothstep(0.45, 0.6, big);
+        gl_FragColor = vec4(tile * 0.6 + bolt * 0.25 + fine * 0.05, mix(0.42, 0.1, worn) + 0.15 * fine,
+          (0.3 + 0.12 * rand(id + 7.0) + 0.1 * fine) * mix(0.35, 1.0, tile) + bolt * 0.15, 1.0);
+        return;
+      }
+      vec2 st = stones(vUv * (uStyle > 1.5 ? 11.0 : uStyle > 0.5 ? 4.0 : 7.0), uStyle > 1.5 ? 11.0 : uStyle > 0.5 ? 4.0 : 7.0);
+      if (uStyle > 0.5 && uStyle < 1.5) {   // ice floor: glassy, with thin white cracks and frost
+        float crack = smoothstep(0.03, 0.0, st.x), frost = smoothstep(0.45, 0.65, big);
+        gl_FragColor = vec4(0.5 - crack * 0.35 + frost * fine * 0.25, 0.04 + 0.5 * frost * fine + crack * 0.3,
+          0.2 + 0.14 * big + crack * 0.4 + frost * 0.22 * fine, 1.0);
+        return;
+      }
       float slab = smoothstep(0.015, 0.09, st.x);
       float h = slab * (0.62 + 0.25 * st.y) + (fine - 0.5) * 0.35;
-      float puddle = smoothstep(0.43, 0.52, layers(vUv * 4.0 + 0.0, 4.0) - slab * 0.03);
+      float level = uStyle > 1.5 ? 0.53 : 0.43;
+      float puddle = smoothstep(level, level + 0.09, layers(vUv * 4.0, 4.0) - slab * 0.03);
+      float rough = 0.62 + 0.3 * fine, color = (0.24 + 0.2 * st.y + 0.36 * fine) * mix(0.45, 1.0, slab);
+      if (uStyle > 1.5) {                   // moss fills the gaps between small stones
+        float moss = clamp(smoothstep(0.5, 0.36, layers(vUv * 5.0 + 3.0, 5.0)) + (1.0 - slab) * 0.8, 0.0, 1.0);
+        h = mix(h, 0.6 + fine * 0.45, moss * 0.7); color = mix(color + 0.1, 0.14 + 0.16 * fine, moss);
+      }
       h = mix(h, 0.45 + h * 0.06, puddle);
-      float rough = mix(0.62 + 0.3 * fine, 0.05, puddle);
-      float color = (0.24 + 0.2 * st.y + 0.36 * fine) * mix(0.45, 1.0, slab);
-      gl_FragColor = vec4(h, rough, mix(color, color * 0.55, puddle), 1.0);
+      gl_FragColor = vec4(h, mix(rough, 0.05, puddle), mix(color, color * 0.55, puddle), 1.0);
     }`,
 };
 

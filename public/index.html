@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Echo Hunt</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23060b0f'/><g fill='none' stroke='%235ee7df' stroke-width='2.4'><circle cx='16' cy='16' r='6'/><circle cx='16' cy='16' r='11.5' opacity='.45'/></g><circle cx='16' cy='16' r='2.4' fill='%23ff4a2e'/></svg>">
   <link rel="stylesheet" href="style.css">
@@ -24,16 +24,31 @@
   <footer id="bottombar">
     <div class="abilities">
       <div class="ability" id="echo-meter"><kbd>Space</kbd><span>Echo</span><i></i></div>
-      <div class="ability" id="dash-meter"><kbd>Shift</kbd><span>Dash</span><i></i></div>
+      <div class="ability" id="run-meter"><kbd>Shift</kbd><span>Run</span><i></i></div>
+      <div class="ability" id="power-slot"><kbd>Q</kbd><span id="power-name">No power-up</span></div>
+      <button id="chat-open" type="button">Chat</button>
     </div>
     <p id="objective" role="status"></p>
     <p id="status"></p>
   </footer>
 
+  <div id="feed" role="log"></div>
+  <div id="chat"><div class="phrases"></div><small>Or press 1 to 6</small></div>
+
+  <div id="touch">
+    <div id="stick"></div>
+    <div id="stick-base"><div id="stick-knob"></div></div>
+    <button id="t-power" type="button">Power</button>
+    <button id="t-run" type="button">Run</button>
+    <button id="t-echo" type="button">Echo</button>
+    <button id="t-chat" type="button">Chat</button>
+    <p id="turn-phone">Turn your phone sideways to play</p>
+  </div>
+
   <div id="announce" role="status"><strong></strong><span></span></div>
 
   <main id="panel">
-    <h1>Echo<br>Hunt</h1>
+    <h1>Echo Hunt</h1>
 
     <form id="join">
       <p class="lead">The maze is pitch black. Sound is the only way to see, and everyone hears you.</p>
@@ -44,16 +59,29 @@
     </form>
 
     <section id="lobby">
-      <p id="lobby-title" class="lead"></p>
-      <ol id="lobby-list"></ol>
-      <button id="start" class="primary">Start the match</button>
-      <p id="lobby-note"></p>
-      <button id="copy" type="button">Copy invite link</button>
-      <dl>
-        <dt>Everyone</dt><dd>Move with WASD or the arrow keys. Space sends an echo, Shift or E dashes, M mutes and G opens the graphics panel.</dd>
-        <dt>Runners</dt><dd>Collect up to 3 crystals and stay hidden until time runs out.</dd>
-        <dt>Hunter</dt><dd>Touch every Runner. Each player gets one turn.</dd>
-      </dl>
+      <div class="side">
+        <p id="lobby-title" class="lead"></p>
+        <ol id="lobby-list"></ol>
+        <ol id="awards"></ol>
+        <button id="start" class="primary">Start the match</button>
+        <p id="lobby-note"></p>
+        <button id="copy" type="button">Copy invite link</button>
+        <div class="phrases"></div>
+      </div>
+      <div class="picks">
+        <h2>Pick your character</h2>
+        <div id="characters"></div>
+        <h2>Vote for a map</h2>
+        <div id="maps"></div>
+        <dl class="keys">
+          <div><dt>WASD or arrows</dt><dd>Move</dd></div>
+          <div><dt>Shift or E</dt><dd>Hold to run</dd></div>
+          <div><dt>Space</dt><dd>Send an echo</dd></div>
+          <div><dt>Q</dt><dd>Use a power-up</dd></div>
+          <div><dt>1 to 6</dt><dd>Quick chat</dd></div>
+          <div><dt>G, M</dt><dd>Graphics, mute</dd></div>
+        </dl>
+      </div>
     </section>
   </main>
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import WebSocket from 'ws';
 import * as C from '../shared/config.js';
+import { kitFor } from '../shared/content.js';
 import { stepBody } from '../shared/movement.js';
 
 // Starts the real server, joins with real connections and adds 80 ms of lag each way.
@@ -39,9 +40,9 @@ test('two players over a laggy connection stay in step with the server', { timeo
       for (const c of clients) {
         if (c.phase !== 'hunt' || !c.body) continue;
         const angle = Math.floor(i / 15) * 1.7 + c.id;
-        const input = { x: Math.round(Math.cos(angle)), z: Math.round(Math.sin(angle)), d: i % 40 === 0, e: i % 60 === 0 };
+        const input = { x: Math.round(Math.cos(angle)), z: Math.round(Math.sin(angle)), r: i % 50 < 30 ? 1 : 0, e: i % 60 === 0 };
         c.send({ t: 'in', s: ++c.seq, ...input });
-        stepBody(c.body, { x: input.x, z: input.z, dash: input.d, echo: input.e }, c.id === c.hunter ? C.HUNTER_SPEED : C.RUNNER_SPEED, c.maze);
+        stepBody(c.body, { x: input.x, z: input.z, run: input.r, echo: input.e }, kitFor(c.id === c.hunter ? 'hunter' : 'runner', 0), c.maze);
         c.history.set(c.seq, { x: c.body.x, z: c.body.z });
       }
     }, 1000 / C.TICK_RATE);
