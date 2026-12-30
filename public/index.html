@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Echo Hunt</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23060b0f'/><g fill='none' stroke='%235ee7df' stroke-width='2.4'><circle cx='16' cy='16' r='6'/><circle cx='16' cy='16' r='11.5' opacity='.45'/></g><circle cx='16' cy='16' r='2.4' fill='%23ff4a2e'/></svg>">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    { "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }
+  </script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body data-screen="join">
+  <canvas id="view" aria-label="Game arena"></canvas>
+  <div id="labels" aria-hidden="true"></div>
+  <div id="danger" aria-hidden="true"></div>
+
+  <header id="topbar">
+    <div class="clock"><span id="clock">1:30</span><small id="round"></small></div>
+    <ol id="chips"></ol>
+  </header>
+
+  <footer id="bottombar">
+    <div class="abilities">
+      <div class="ability" id="echo-meter"><kbd>Space</kbd><span>Echo</span><i></i></div>
+      <div class="ability" id="dash-meter"><kbd>Shift</kbd><span>Dash</span><i></i></div>
+    </div>
+    <p id="objective" role="status"></p>
+    <p id="status"></p>
+  </footer>
+
+  <div id="announce" role="status"><strong></strong><span></span></div>
+
+  <main id="panel">
+    <h1>Echo<br>Hunt</h1>
+
+    <form id="join">
+      <p class="lead">The maze is pitch black. Sound is the only way to see, and everyone hears you.</p>
+      <label>Your name <input id="name" maxlength="16" autocomplete="nickname" required></label>
+      <label>Room code <input id="room" maxlength="8" autocomplete="off" spellcheck="false"></label>
+      <button class="primary">Join the game</button>
+      <p id="join-note" role="alert"></p>
+    </form>
+
+    <section id="lobby">
+      <p id="lobby-title" class="lead"></p>
+      <ol id="lobby-list"></ol>
+      <button id="start" class="primary">Start the match</button>
+      <p id="lobby-note"></p>
+      <button id="copy" type="button">Copy invite link</button>
+      <dl>
+        <dt>Everyone</dt><dd>Move with WASD or the arrow keys. Space sends an echo, Shift or E dashes, M mutes and G opens the graphics panel.</dd>
+        <dt>Runners</dt><dd>Collect up to 3 crystals and stay hidden until time runs out.</dd>
+        <dt>Hunter</dt><dd>Touch every Runner. Each player gets one turn.</dd>
+      </dl>
+    </section>
+  </main>
+
+  <section id="results">
+    <h2></h2>
+    <table><thead><tr><th>Player</th><th>Result</th><th>Round</th><th>Total</th></tr></thead><tbody></tbody></table>
+    <p></p>
+  </section>
+
+  <aside id="effects" aria-label="Graphics">
+    <header><strong>Graphics</strong><button id="effects-close" type="button">Close</button></header>
+    <label class="pick">Quality
+      <select id="quality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+    </label>
+    <div id="effect-list"></div>
+    <footer><button id="all-off" type="button">All off</button><button id="all-on" type="button">All on</button></footer>
+  </aside>
+
+  <div id="offline" role="alert">Connection lost. Reconnecting…</div>
+</body>
+</html>

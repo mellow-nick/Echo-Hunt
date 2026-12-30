@@ -1,0 +1,137 @@
+# Echo Hunt
+
+**Lab 4: In-Browser Graphics & Multiplayer Loop**
+
+A hide-and-hunt game for 2 to 8 players, played in a pitch-black maze. Sound is the only way to see: send out an echo and a ring of light spreads through the maze, but everyone sees where it came from.
+
+![Echo Hunt gameplay](docs/gameplay.jpg)
+
+- **Play online:** ADD YOUR RENDER LINK
+- **Demo video:** ADD YOUR VIDEO LINK
+
+## Members
+
+| Name | GitHub | Contribution |
+|---|---|---|
+| Manuel John R. Mabalod | [@Manuel-JM](https://github.com/Manuel-JM) | ADD |
+| ADD | ADD | ADD |
+
+## How to play
+
+| Key | Action |
+|---|---|
+| WASD or arrow keys | Move |
+| Space | Send an echo (3 second wait) |
+| Shift or E | Dash, which leaves a small echo trail (2.5 second wait) |
+| M | Sound on or off |
+| G | Graphics panel: switch each effect on or off and pick the quality |
+
+One player is the **Hunter** and everyone else is a **Runner**. Each round lasts 90 seconds, and the match ends when every player has had one turn as Hunter.
+
+| Action | Points |
+|---|---|
+| Hunter tags a Runner | 2 |
+| Runner collects a crystal (up to 3) | 1 |
+| Runner survives until time runs out | 3 |
+
+## Run it on your computer
+
+You need [Node.js](https://nodejs.org) 18 or newer.
+
+```bash
+npm install
+npm start
+```
+
+Open http://localhost:3000. To try it alone, open a second terminal and add practice bots:
+
+```bash
+npm run bots 3 MAIN
+```
+
+Run the tests with `npm test`.
+
+## How it meets the lab requirements
+
+| Requirement | Where |
+|---|---|
+| Uses WebGL or WebGL2 | Three.js draws the game with WebGL2 (`public/js/view.js`). The light and effects are custom GLSL shaders (`public/js/shaders.js`). The version in use is shown at the bottom right during a match. |
+| Accepts multiplayer connections | WebSocket server with rooms of up to 8 players (`server/index.js`) |
+| Multiplayer loop | The server runs the game 30 times a second (`server/room.js`) |
+
+## How it works
+
+### The echo light
+
+There are no normal lamps in the scene. The browser sends each echo to the graphics card as a position, age, radius and colour. For every pixel, the shader works out how far the ring has travelled:
+
+```
+distance since the ring passed = age x speed - distance to the echo
+```
+
+At zero, the pixel is on the edge of the ring and is brightest. Above zero, the ring has passed and the light fades. Below zero, the ring hasn't arrived, so the pixel stays black.
+
+### The 12 graphics techniques
+
+Press **G** in the game to switch each one on and off.
+
+| All off | All on |
+|---|---|
+| ![Effects off](docs/effects-off.jpg) | ![Effects on](docs/effects-on.jpg) |
+
+| # | Technique | What it does here | How it works |
+|---|---|---|---|
+| 1 | Procedural noise | Plain floor becomes stone with cracks and puddles | Layers of random noise painted by the graphics card at start-up. No image files. |
+| 2 | Normal map | Cracks look carved in | Compares neighbouring heights to find which way each pixel faces |
+| 3 | Roughness map | Puddles shine, dry stone stays dull | Each pixel stores how rough it is, which controls highlights and reflections |
+| 4 | Ambient occlusion | Floor gets darker near walls | A blurred map of the walls shows how enclosed each spot is |
+| 5 | HDR sky | Moon and aurora appear in the puddles | A generated night sky with brightness values above 1, looked up by reflection direction |
+| 6 | Soft shadows | Walls block your glow with soft edges | Steps from the pixel to the light through a map of wall distances |
+| 7 | Planar reflection | Wet floor mirrors players and walls | Draws the world upside down into a second picture, then shows it on the floor |
+| 8 | Subsurface scattering | Light glows through crystals, players and wall edges | An approximation: thin parts let more light through |
+| 9 | Particles | Dust floats in the air | 700 points that only show up when light touches them |
+| 10 | Volumetric light | Light shows up in the mist | Adds up the light at several steps along each line of sight |
+| 11 | Motion blur | Dashes feel fast | Smears the picture along the path of a fast player |
+| 12 | Colour grade | Film-like contrast and colour | A final pass over the whole picture |
+
+The game starts on High quality. If it runs below 40 frames a second for 3 seconds, it drops to Medium, then Low. Low turns off effects 7, 10 and 11.
+
+All the walls are drawn in one go using instancing, which keeps it fast.
+
+### The multiplayer loop
+
+```
+Browser                                   Server (30 ticks a second)
+  key presses, 30 times a second  ----->    move players, check walls
+                                            spread echoes, check tags and crystals
+  draw the frame                  <-----    send each player their own update (20 a second)
+```
+
+1. **The server decides everything.** Browsers only send key presses, so nobody can fake a position or a score.
+2. **You move instantly.** Your browser runs the same movement code as the server (`shared/movement.js`), then corrects itself when the server replies.
+3. **Other players move smoothly.** They are drawn 0.1 seconds in the past, blending between two updates.
+4. **Hidden players stay hidden.** While the hunt is on, the server leaves a player's position out of your update unless they are in your glow or lit by an echo. Reading the network traffic won't reveal them. Everyone can see everyone during the countdown, and caught players can watch the rest of the round.
+
+## Project structure
+
+```
+public/          the web page
+  js/main.js       connection, controls, movement prediction, text on screen
+  js/view.js       Three.js scene, camera, players, reflection, mist
+  js/shaders.js    GLSL shaders for the light and all 12 techniques
+  js/effects.js    the list of techniques
+  js/sound.js      sounds made with the Web Audio API
+server/
+  index.js         web server, WebSocket connections, game loop
+  room.js          the game rules
+shared/          used by both the browser and the server
+  config.js        speeds, times, points and colours
+  maze.js          maze generator
+  movement.js      movement and wall collisions
+test/            automatic tests
+tools/bots.js    practice players
+```
+
+## Built with
+
+[Three.js](https://threejs.org), [ws](https://github.com/websockets/ws), [Express](https://expressjs.com) and Node.js. Fonts: Michroma and Barlow (SIL Open Font License). Code licence: MIT.

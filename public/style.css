@@ -1,0 +1,126 @@
+@font-face { font-family: Michroma; src: url(fonts/michroma.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Barlow; font-weight: 400; src: url(fonts/barlow-400.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Barlow; font-weight: 500; src: url(fonts/barlow-500.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Barlow; font-weight: 600; src: url(fonts/barlow-600.woff2) format('woff2'); font-display: swap; }
+
+:root {
+  --ink: #04080b; --panel: #0a1218; --line: #22323b;
+  --text: #e3ecec; --muted: #93a6ab;
+  --sonar: #5ee7df; --hunter: #ff6a50; --crystal: #ffc24d;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--ink); color: var(--text); font: 500 16px/1.45 Barlow, sans-serif; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+
+/* ---------- name tags ---------- */
+#labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+#labels span {
+  position: absolute; left: 0; top: 0; font-size: 14px; font-weight: 600; line-height: 1; white-space: nowrap;
+  text-shadow: 0 0 4px #000, 0 0 8px #000; will-change: transform, opacity;
+}
+
+/* red edges when the Hunter is close */
+#danger { position: fixed; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 160px 30px #ff3a1c; }
+
+/* ---------- in-game bars ---------- */
+#topbar, #bottombar { position: fixed; left: 0; right: 0; display: none; align-items: center; gap: 24px; padding: 0 28px; height: 76px; }
+#topbar { top: 0; }
+#bottombar { bottom: 0; display: none; justify-content: space-between; }
+[data-screen=game] :is(#topbar, #bottombar) { display: flex; }
+
+.clock { display: flex; align-items: baseline; gap: 14px; min-width: 210px; }
+#clock { font: 400 28px/1 Michroma, sans-serif; font-variant-numeric: tabular-nums; min-width: 92px; }
+#clock.low { color: var(--hunter); }
+.clock small { color: var(--muted); font-size: 15px; white-space: nowrap; }
+
+#chips { list-style: none; padding: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 22px; margin-left: auto; }
+#chips li { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+#chips li.out { opacity: .5; }
+#chips li.out .who { text-decoration: line-through; }
+#chips li.me .who { font-weight: 600; box-shadow: 0 2px 0 var(--c); }
+.dot { width: 11px; height: 11px; border-radius: 50%; background: var(--c); flex: none; }
+.hunter .dot { border-radius: 1px; transform: rotate(45deg); }
+#chips b { font-variant-numeric: tabular-nums; }
+#chips .gems { display: flex; gap: 3px; }
+#chips .gems i { width: 7px; height: 7px; transform: rotate(45deg); border: 1px solid #7a6232; }
+#chips .gems i.on { background: var(--crystal); border-color: var(--crystal); }
+
+.abilities { display: flex; gap: 22px; }
+.ability { position: relative; display: grid; grid-template-columns: auto auto; gap: 0 9px; align-items: center; padding-bottom: 8px; color: var(--muted); }
+.ability.ready { color: var(--text); }
+kbd { font: 600 13px/1 Barlow, sans-serif; padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; background: #0a1218cc; }
+.ability i { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--sonar); transform-origin: left; }
+#objective { font-size: 16px; text-align: center; }
+#status { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; text-align: right; min-width: 290px; }
+
+/* ---------- big messages ---------- */
+#announce { position: fixed; inset: 0 0 auto; top: 17vh; display: grid; place-content: center; text-align: center; gap: 14px; pointer-events: none; opacity: 0; transition: opacity .25s; padding: 24px; }
+#announce.on { opacity: 1; }
+#announce strong { font: 400 clamp(28px, 4.6vw, 62px)/1.15 Michroma, sans-serif; text-shadow: 0 0 30px #000, 0 0 10px #000; }
+#announce span { font-size: 20px; text-shadow: 0 0 10px #000, 0 0 4px #000; }
+
+/* ---------- join and lobby ---------- */
+#panel {
+  position: fixed; inset: 0 auto 0 0; width: min(520px, 100%); padding: clamp(24px, 6vh, 64px) 48px; overflow: auto;
+  display: none; flex-direction: column; justify-content: center; gap: 26px;
+  background: linear-gradient(90deg, #04080bf5 62%, #04080b00);
+}
+:is([data-screen=join], [data-screen=lobby]) #panel { display: flex; }
+h1 { font: 400 clamp(40px, 6vw, 62px)/1.04 Michroma, sans-serif; letter-spacing: -.02em; }
+.lead { font-size: 18px; max-width: 34ch; }
+#join, #lobby { display: none; flex-direction: column; gap: 16px; max-width: 380px; }
+[data-screen=join] #join, [data-screen=lobby] #lobby { display: flex; }
+label { display: grid; gap: 6px; color: var(--muted); font-size: 15px; }
+input { background: var(--panel); border: 1px solid #3a4e58; border-radius: 6px; padding: 11px 13px; font-size: 17px; color: var(--text); }
+#room { text-transform: uppercase; }
+button { cursor: pointer; border: 1px solid #3a4e58; background: none; border-radius: 6px; padding: 11px 18px; font-weight: 600; }
+button:hover { border-color: var(--text); }
+button.primary { background: var(--sonar); border-color: var(--sonar); color: #04201f; font-size: 17px; }
+button.primary:hover { background: #8df1eb; }
+button:disabled { background: #1a272e; border-color: #1a272e; color: var(--muted); cursor: default; }
+#join-note { color: var(--hunter); min-height: 1.4em; }
+#lobby-note { color: var(--muted); }
+#lobby-list { list-style: none; padding: 0; display: grid; gap: 9px; }
+#lobby-list li { display: flex; align-items: center; gap: 11px; font-size: 18px; }
+#lobby-list b { margin-left: auto; font-variant-numeric: tabular-nums; }
+#lobby-list small { color: var(--muted); font-size: 14px; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; font-size: 15px; border-top: 1px solid var(--line); padding-top: 18px; }
+dd { color: var(--muted); }
+
+/* ---------- round results ---------- */
+#results { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; width: min(560px, calc(100% - 32px)); background: #0a1218f0; border: 1px solid var(--line); border-radius: 10px; padding: 28px 32px; }
+#results.on { display: block; }
+h2 { font: 400 22px/1.3 Michroma, sans-serif; margin-bottom: 18px; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; color: var(--muted); font-weight: 500; font-size: 14px; padding-bottom: 6px; }
+td { padding: 7px 0; border-top: 1px solid var(--line); }
+td .dot { display: inline-block; margin-right: 10px; }
+:is(th, td):nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
+#results p { color: var(--muted); margin-top: 16px; }
+
+/* ---------- graphics panel ---------- */
+#effects { position: fixed; right: 20px; top: 16px; max-height: calc(100vh - 32px); overflow: auto; width: 316px; display: none; background: #0a1218f2; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+#effects.on { display: block; }
+#effects :is(header, footer) { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+#effects button { padding: 5px 12px; font-size: 14px; }
+#effects footer { margin-top: 12px; }
+#effects footer button { flex: 1; }
+#effects .pick { display: flex; align-items: center; justify-content: space-between; margin: 12px 0 8px; }
+#effects select { font: inherit; color: var(--text); background: var(--ink); border: 1px solid #3a4e58; border-radius: 6px; padding: 5px 8px; }
+#effect-list label { display: flex; align-items: flex-start; gap: 11px; color: var(--text); font-size: 15px; line-height: 1.2; padding: 3px 0; cursor: pointer; }
+#effect-list input { width: 17px; height: 17px; margin: 1px 0 0; padding: 0; accent-color: var(--sonar); flex: none; }
+#effect-list small { display: block; color: var(--muted); font-size: 12.5px; }
+
+#offline { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: var(--hunter); color: #1d0500; font-weight: 600; padding: 9px 18px; border-radius: 6px; display: none; }
+#offline.on { display: block; }
+
+@media (max-width: 900px) {
+  #topbar, #bottombar { padding: 0 14px; gap: 12px; }
+  #status { min-width: 0; font-size: 12px; }
+  #objective { display: none; }
+  .clock { min-width: 0; }
+  #panel { padding-inline: 24px; background: #04080bd9; width: 100%; }
+}
