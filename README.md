@@ -15,7 +15,7 @@ A hide-and-hunt game for 2 to 8 players, played in a pitch-black maze. Sound is 
 
 | Name | GitHub | Contribution |
 |---|---|---|
-| Manuel John R. Mabalod | [@Manuel-JM](https://github.com/Manuel-JM) | ADD |
+|Mellow Nick E. Abalde | [@mellow-nick](https://github.com/mellow-nick) | Structure and Development |
 | ADD | ADD | ADD |
 
 ## How to play
