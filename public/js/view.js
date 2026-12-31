@@ -240,7 +240,7 @@ export class View {
     this.light.uField.value = texture;
   }
 
-  // Pull the camera back until the whole arena fits between the two bars.
+  // Pull the camera back until the whole arena fits between the top bar and the skills.
   resize() {
     const w = innerWidth, h = innerHeight;
     const level = LEVELS[this.quality];
@@ -258,7 +258,7 @@ export class View {
     this.camera.updateProjectionMatrix();
 
     const small = h < 520;      // phones held sideways
-    const top = 1 - (2 * (small ? 40 : 76)) / h, bottom = -1 + (2 * (small ? 6 : 80)) / h;
+    const top = 1 - (2 * (small ? 40 : 76)) / h, bottom = -1 + (2 * (small ? 6 : 114)) / h;
     const corners = [-1, 1].flatMap((x) => [-1, 1].map((z) => new THREE.Vector3(x * HALF_W, z < 0 ? WALL_HEIGHT : 0, z * HALF_D)));
     let near = 10, far = 280, aim = 0;
     for (let i = 0; i < 24; i++) {
@@ -453,7 +453,7 @@ export class View {
       const a = this.avatar(id, look);
             // Speed, used for motion blur. A big jump means they just appeared.
       const vx = (x - a.x) / Math.max(dt, 0.001), vz = (z - a.z) / Math.max(dt, 0.001);
-      const real = a.alpha > 0.1 && Math.hypot(vx, vz) < 25, k = real ? 1 - Math.exp(-dt * 30) : 1;
+      const real = a.alpha > 0.1 && Math.hypot(vx, vz) < 40, k = real ? 1 - Math.exp(-dt * 30) : 1;
       a.vx += ((real ? vx : 0) - a.vx) * k;
       a.vz += ((real ? vz : 0) - a.vz) * k;
       a.seen = true; a.x = x; a.z = z;

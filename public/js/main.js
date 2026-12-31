@@ -3,6 +3,7 @@ import { CHARACTERS, MAPS, PHRASES, POWERS, kitFor } from '/shared/content.js';
 import { generateMaze, openCells } from '/shared/maze.js';
 import { newBody, stepBody } from '/shared/movement.js';
 import { EFFECTS } from './effects.js';
+import { ICONS } from './icons.js';
 import { characterPortraits, mapPictures } from './models.js';
 import { View } from './view.js';
 import * as sound from './sound.js';
@@ -11,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 const DELAY = 0.1;   // other players are drawn 0.1 s in the past so they move smoothly
 
 const game = {
-  id: 0, room: '', phase: 'join', players: [], host: 0, round: 0, rounds: 0,
+  id: 0, room: '', roomName: '', rooms: [], phase: 'join', players: [], host: 0, round: 0, rounds: 0,
   maze: '', hunter: 0, left: 0, danger: 0, crystalBits: 0,
   body: null, before: null, pending: [], seq: 0, slipX: 0, slipZ: 0,
   others: new Map(), clockOffset: null, ping: null, power: [null, 0, 0], awards: [],
@@ -26,12 +27,12 @@ try {
 } catch (error) {
   console.error(error);
   $('join-note').textContent = 'This browser could not start WebGL2. Turn on hardware acceleration or try Chrome, Edge or Firefox.';
-  document.querySelector('#join button').disabled = true;
+  for (const b of document.querySelectorAll('#join button')) b.disabled = true;
 }
 
 // ---------- connection ----------
 
-let socket, joinAs = null;
+let socket, joinAs = null;   // joinAs = the message that puts you in your room, null if you aren't in one
 
 // The server gives each player a secret. Sending it back after a dropped
 // connection (or a page refresh) returns you to your place with your score.
@@ -46,11 +47,13 @@ function connect() {
   socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   socket.onopen = () => {
     $('offline').classList.remove('on');
-    send({ t: 'join', ...joinAs, token: remember('echo-hunt-place') });
+    send(joinAs ? { ...joinAs, token: remember('echo-hunt-place') } : { t: 'rooms' });
   };
-  socket.onmessage = (e) => { const m = JSON.parse(e.data); on[m.t]?.(m); };
+  socket.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (joinAs || m.t === 'rooms' || m.t === 'error') on[m.t]?.(m);   // ignore late messages from a room you left
+  };
   socket.onclose = () => {
-    if (!joinAs) return;
     $('offline').classList.add('on');
     setTimeout(connect, 2000);
   };
@@ -60,14 +63,14 @@ setInterval(() => { if (game.id) send({ t: 'ping', c: performance.now() }); }, 2
 
 const on = {
   error(m) {
-    joinAs = null;
-    socket.close();
-    game.phase = 'join';
+    if (m.why === 'gone') { invite = ''; history.replaceState(null, '', location.pathname); }
+    backToStart();
     $('join-note').textContent = m.text;
-    showScreen();
   },
+  rooms(m) { game.rooms = m.list; drawRooms(); },
   welcome(m) {
-    Object.assign(game, { id: m.id, room: m.room, pending: [], body: null, clockOffset: null, seq: Math.max(game.seq, m.ack) });
+    Object.assign(game, { id: m.id, room: m.room, roomName: m.name, pending: [], body: null, clockOffset: null, seq: Math.max(game.seq, m.ack) });
+    joinAs = { t: 'join', name: joinAs.name, room: m.room };   // used again if the connection drops
     remember('echo-hunt-place', m.token);
     history.replaceState(null, '', `?room=${m.room}`);
     send({ t: 'ping', c: performance.now() });
@@ -92,7 +95,7 @@ const on = {
     view.setTheme(m.map);
     view.setMaze(m.maze);
     view.setCrystals(m.crystals);
-    view.setPowers(m.powers);
+    view.setPowers(m.hunter === game.id ? [] : m.powers);   // the Hunter can't take power-ups
     game.map = m.map;
     // Two free pulses show everyone the new maze before the hunt starts.
     view.addEcho(0, 0, 44, '#8fb6bd');
@@ -122,7 +125,7 @@ const on = {
     const ear = game.body ?? { x: 0, z: 0 };
     sound.echoSound(m.id === game.hunter, !!m.s, Math.hypot(m.x - ear.x, m.z - ear.z), (m.x - ear.x) / 20);
   },
-  powers(m) { view.setPowers(m.list); },
+  powers(m) { if (game.hunter !== game.id) view.setPowers(m.list); },
   say(m) {
     const p = game.players.find((q) => q.id === m.id);
     if (!p || !PHRASES[m.i]) return;
@@ -150,6 +153,7 @@ const on = {
       view.burst(m.x, m.z, colorOf(p), 45);
       sound.tagSound();
       if (m.id === game.id) announce('Caught', 'You can watch the rest of the round.', 2200);
+      else if (game.hunter === game.id) announce('', `${p.name} was caught. You are ${Math.round(C.CATCH_BOOST * 100)}% faster`, 1800);
       else announce('', `${p.name} was caught`, 1600);
     }
   },
@@ -184,7 +188,7 @@ function correctMe(truth) {
   const old = game.body;
   game.pending = game.pending.filter((i) => i.s > ack);
   const kit = myKit();
-  for (const i of game.pending) stepBody(body, { x: i.x, z: i.z, run: i.r, echo: i.e }, kit, game.maze);
+  for (const i of game.pending) stepBody(body, { x: i.x, z: i.z, run: i.r, echo: i.e, power: i.p }, kit, game.maze);
   if (old) {
     const dx = old.x - body.x, dz = old.z - body.z;
     if (Math.hypot(dx, dz) < 3) { game.slipX += dx; game.slipZ += dz; }
@@ -209,9 +213,10 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'Space') tapped.echo = true;
   if (e.code === 'KeyQ') tapped.power = true;
-  if (/^Digit[1-6]$/.test(e.code)) send({ t: 'say', i: Number(e.code[5]) - 1 });
-  if (e.code === 'KeyG') $('effects').classList.toggle('on');
-  if (e.code === 'KeyM') announce('', sound.toggleMute() ? 'Sound off' : 'Sound on', 900);
+  if (e.code === 'KeyM' && inGame()) openChat(!chatIsOpen());
+  if (/^Digit[1-6]$/.test(e.code) && (chatIsOpen() || !inGame())) say(Number(e.code[5]) - 1);
+  if (e.code === 'KeyG') openSettings(!$('settings').classList.contains('on'));
+  if (e.code === 'Escape') { openChat(false); openSettings(false); }
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -231,7 +236,11 @@ function gameTick() {
   game.pending.push(input);
   if (game.pending.length > 60) game.pending.shift();
   game.before = { x: game.body.x, z: game.body.z };
-  stepBody(game.body, { x: input.x, z: input.z, run: input.r, echo: input.e }, myKit(), game.maze);
+  const did = stepBody(game.body, { x: input.x, z: input.z, run: input.r, echo: input.e, power: input.p }, myKit(), game.maze);
+  if (did.dash) {
+    view.burst(game.before.x, game.before.z, C.HUNTER_COLOR, 26);
+    sound.dashSound();
+  }
 }
 
 // Where was this player 0.1 s ago? Blend between the two nearest updates.
@@ -370,7 +379,7 @@ function drawRoster() {
   const winners = byScore.filter((p) => p.score === best).map((p) => p.name);
   $('lobby-title').textContent = final
     ? (winners.length > 1 ? `Draw between ${winners.join(' and ')}` : `${winners[0]} wins the match`)
-    : `Room ${game.room}`;
+    : game.roomName;
   $('awards').replaceChildren(...game.awards.map((a) => {
     const li = document.createElement('li');
     li.append(text('small', a.title), text('span', a.who.join(', ')), text('b', a.detail));
@@ -391,7 +400,7 @@ function drawRoster() {
   const mine = me();
   $('objective').textContent = !mine || game.phase === 'results' ? ''
     : mine.role === 'hunter' ? `Catch the Runners: ${game.players.filter((p) => p.role === 'runner' && p.alive).length} left`
-    : mine.role === 'watching' ? 'You join in the next round'
+    : mine.role === 'watching' ? (game.round < game.rounds ? `You join in round ${game.round + 1} of ${game.rounds}` : 'Watching the last round')
     : !mine.alive ? 'Caught. Watching until the round ends'
     : mine.carried < C.CRYSTALS_PER_RUNNER ? `Find crystals: ${mine.carried} of ${C.CRYSTALS_PER_RUNNER}` : 'All crystals found. Stay hidden';
 }
@@ -405,25 +414,7 @@ function drawBars() {
     $('results').querySelector('p').textContent = game.round >= game.rounds
       ? `Final scores in ${Math.ceil(game.left)}` : `Next round in ${Math.ceil(game.left)}`;
   }
-  const meter = (id, wait, full) => {
-    $(id).classList.toggle('ready', !!game.body && wait <= 0);
-    $(id).lastElementChild.style.transform = `scaleX(${game.body ? 1 - wait / full : 0})`;
-  };
-  meter('echo-meter', game.body?.echoWait ?? 0, C.ECHO_COOLDOWN);
-  meter('run-meter', 1 - (game.body?.stamina ?? 1), 1);
-  $('run-meter').classList.toggle('ready', !!game.body && !game.body.tired);
-  $('run-meter').classList.toggle('tired', !!game.body?.tired);
-  $('t-run').style.setProperty('--full', game.body?.stamina ?? 1);
-  $('t-run').classList.toggle('tired', !!game.body?.tired);
-  $('t-echo').style.setProperty('--full', 1 - (game.body?.echoWait ?? 0) / C.ECHO_COOLDOWN);
-
-  const [held, silent, ghost] = game.power;
-  const label = silent > 0 ? `Silent run ${Math.ceil(silent)}s` : ghost > 0 ? `Ghost ${Math.ceil(ghost)}s`
-    : held !== null ? POWERS[held].name : 'No power-up';
-  if ($('power-name').textContent !== label) $('power-name').textContent = label;
-  $('power-slot').classList.toggle('ready', !!game.body && (held !== null || silent > 0 || ghost > 0));
-  $('t-power').textContent = held !== null ? POWERS[held].name : 'Power';
-  $('t-power').disabled = held === null;
+  drawSkills();
 }
 
 function addToFeed(message, player) {
@@ -460,7 +451,86 @@ function countdown(before, left) {
   if (n <= 3) sound.countSound(false);
 }
 
-// ---------- graphics panel (press G) ----------
+// ---------- skills (bottom centre) ----------
+
+// Each skill is a picture with its key in the corner. While it loads, the picture
+// is grey, a dark shade turns like a clock and the seconds left are shown.
+const skill = (key, touchButton) => {
+  const make = (tag, cls, text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+  const box = make('div', 'skill'), tile = make('div', 'tile'), name = make('small', '');
+  const face = Object.assign(make('img', ''), { alt: '' }), wait = make('b', 'wait'), bar = make('i', 'bar');
+  tile.append(face, make('div', 'shade'), wait, bar, make('kbd', '', key));
+  box.append(tile, name);
+  $('skills').append(box);
+  const phone = { button: $(touchButton), face: $(touchButton).querySelector('img'), name: $(touchButton).querySelector('span') };
+  const last = {};
+  const changed = (what, value) => last[what] !== value && ((last[what] = value), true);
+
+  // left = seconds to go, full = seconds in total, state = ready | wait | on | off
+  return ({ icon, label, state, left = 0, full = 1, level = null }) => {
+    if (changed('icon', icon)) { face.src = ICONS[icon]; phone.face.src = ICONS[icon]; }
+    if (changed('label', label)) { name.textContent = label; phone.name.textContent = label; }
+    if (changed('state', state)) { box.dataset.state = state; phone.button.dataset.state = state; }
+    const seconds = left > 0 ? String(Math.ceil(left)) : '';
+    if (changed('seconds', seconds)) { wait.textContent = seconds; phone.button.dataset.wait = seconds; }
+    const done = left > 0 ? 1 - Math.min(left / full, 1) : 1;
+    box.style.setProperty('--done', done);
+    phone.button.style.setProperty('--full', level ?? done);
+    bar.hidden = level === null;
+    if (level !== null) bar.style.transform = `scaleX(${level})`;
+  };
+};
+const skills = { echo: skill('Space', 't-echo'), run: skill('Shift', 't-run'), power: skill('Q', 't-power') };
+
+function drawSkills() {
+  const { body } = game, kit = myKit();
+  const state = (left) => (!body ? 'off' : left > 0 ? 'wait' : 'ready');
+
+  const echoLeft = body?.echoWait ?? 0;
+  skills.echo({ icon: 'echo', label: 'Echo', state: state(echoLeft), left: echoLeft, full: C.ECHO_COOLDOWN });
+
+  // Running has no cooldown, but an empty bar has to load up to a point first.
+  const rest = body?.tired ? (C.STAMINA_RESTART - body.stamina) * kit.refill : 0;
+  skills.run({ icon: 'run', label: 'Run', state: state(rest), left: rest, full: C.STAMINA_RESTART * kit.refill, level: body?.stamina ?? 0 });
+
+  const boost = body && kit.dash ? Math.round((body.boost - 1) * 100) : 0;
+  $('boost').textContent = boost ? `+${boost}% speed` : '';
+  if (kit.dash) {
+    const left = body?.dashWait ?? 0;
+    skills.power({ icon: 'dash', label: 'Dash', state: state(left), left, full: C.DASH_COOLDOWN });
+    return;
+  }
+  const [held, silent, ghost] = game.power;
+  const active = silent > 0 ? 0 : ghost > 0 ? 2 : null, shown = active ?? held;
+  skills.power({
+    icon: shown === null ? 'empty' : `power${shown}`,
+    label: shown === null ? 'No power-up' : POWERS[shown].name,
+    state: !body || shown === null ? 'off' : active !== null ? 'on' : 'ready',
+    left: body ? Math.max(silent, ghost) : 0,
+    full: active === 0 ? C.SILENT_TIME : C.GHOST_TIME,
+  });
+}
+
+// ---------- settings (the gear, or press G) ----------
+
+const saveSetting = (key, value) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
+const readSetting = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+
+function openSettings(open) {
+  $('settings').classList.toggle('on', open);
+  $('gear').setAttribute('aria-expanded', open);
+}
+$('gear').addEventListener('click', () => { openSettings(!$('settings').classList.contains('on')); $('gear').blur(); });
+$('settings-close').addEventListener('click', () => { openSettings(false); $('settings-close').blur(); });
+
+function setVolume(percent) {
+  $('volume').value = percent;
+  $('volume-now').textContent = percent > 0 ? `${percent}%` : 'Off';
+  sound.setVolume(percent / 100);
+}
+$('volume').addEventListener('input', () => { setVolume(Number($('volume').value)); saveSetting('echo-hunt-volume', $('volume').value); });
+$('volume').addEventListener('change', () => { sound.unlockSound(); sound.crystalSound(); $('volume').blur(); });
+setVolume(Number(readSetting('echo-hunt-volume') ?? 60));
 
 const boxes = EFFECTS.map(([name, what], i) => {
   const label = document.createElement('label');
@@ -480,10 +550,9 @@ function setQuality(name) {
   $('quality').value = name;
   syncBoxes();
 }
-$('quality').addEventListener('change', () => { pickedQuality = true; setQuality($('quality').value); $('quality').blur(); });
+$('quality').addEventListener('change', () => { pickedQuality = true; setQuality($('quality').value); saveSetting('echo-hunt-quality', $('quality').value); $('quality').blur(); });
 $('all-off').addEventListener('click', () => { view.fx.fill(0); view.bloom.enabled = false; syncBoxes(); $('all-off').blur(); });
 $('all-on').addEventListener('click', () => { view.fx.fill(1); view.bloom.enabled = true; syncBoxes(); $('all-on').blur(); });
-$('effects-close').addEventListener('click', () => { $('effects').classList.remove('on'); $('effects-close').blur(); });
 
 // ---------- characters, maps and quick chat ----------
 
@@ -512,10 +581,19 @@ const mapCards = MAPS.map((map, i) => {
 });
 $('maps').append(...mapCards);
 
+const inGame = () => document.body.dataset.screen === 'game';
+const chatIsOpen = () => $('chat').classList.contains('on');
+function openChat(open) {
+  $('chat').classList.toggle('on', open);
+  $('chat-open').setAttribute('aria-expanded', open);
+}
+function say(i) { send({ t: 'say', i }); openChat(false); }
+
 for (const row of document.querySelectorAll('.phrases')) {
   row.append(...PHRASES.map((words, i) => {
-    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: words });
-    b.addEventListener('click', () => { send({ t: 'say', i }); b.blur(); $('chat').classList.remove('on'); });
+    const b = Object.assign(document.createElement('button'), { type: 'button' });
+    b.append(Object.assign(document.createElement('kbd'), { textContent: i + 1 }), words);
+    b.addEventListener('click', () => { say(i); b.blur(); });
     return b;
   }));
 }
@@ -555,27 +633,141 @@ $('t-echo').addEventListener('pointerdown', () => { tapped.echo = true; });
 $('t-power').addEventListener('pointerdown', () => { tapped.power = true; });
 $('t-run').addEventListener('pointerdown', (e) => { touch.run = true; $('t-run').setPointerCapture(e.pointerId); });
 for (const type of ['pointerup', 'pointercancel']) $('t-run').addEventListener(type, () => { touch.run = false; });
-for (const id of ['t-chat', 'chat-open']) $(id).addEventListener('click', () => { $('chat').classList.toggle('on'); $(id).blur(); });
+for (const id of ['t-chat', 'chat-open']) $(id).addEventListener('click', () => { openChat(!chatIsOpen()); $(id).blur(); });
 addEventListener('contextmenu', (e) => { if (document.body.classList.contains('touch')) e.preventDefault(); });
 
 // ---------- menus ----------
 
-const saved = (() => { try { return localStorage.getItem('echo-hunt-name') ?? ''; } catch { return ''; } })();
-$('name').value = saved;
-$('room').value = new URLSearchParams(location.search).get('room') || 'MAIN';
-if (!saved) $('name').focus();
+let invite = (new URLSearchParams(location.search).get('room') || '').toUpperCase();   // from an invite link
 
-$('join').addEventListener('submit', (e) => {
-  e.preventDefault();
+function showStep(step) {
+  $('join').dataset.step = step;
+  $('join-note').textContent = '';
+  $('panel').scrollTop = 0;
+}
+
+// Your name, or '' after asking for it.
+function myName() {
   const name = $('name').value.trim();
-  if (!name) { $('join-note').textContent = 'Type your name first.'; return; }
-  try { localStorage.setItem('echo-hunt-name', name); } catch { /* private mode */ }
+  if (!name) { $('join-note').textContent = 'Type your name first.'; $('name').focus(); return ''; }
+  saveSetting('echo-hunt-name', name);
+  return name;
+}
+
+function enter(message) {
+  const name = myName();
+  if (!name) return;
   $('join-note').textContent = '';
   sound.unlockSound();
-  joinAs = { name, room: $('room').value };
-  connect();
-  document.activeElement.blur();
+  joinAs = { ...message, name };
+  send({ ...joinAs, token: remember('echo-hunt-place') });
+  document.activeElement?.blur();
+}
+
+// Out of the room and back to the first page.
+function backToStart() {
+  joinAs = null;
+  Object.assign(game, { id: 0, phase: 'join', players: [], awards: [], hunter: 0, body: null, pending: [], power: [null, 0, 0], danger: 0 });
+  game.others.clear();
+  view.clearAvatars();
+  view.setPowers([]);
+  $('results').classList.remove('on');
+  hideAnnounce();
+  openChat(false);
+  openSettings(false);
+  showScreen();
+  drawRooms();
+}
+
+function leaveRoom() {
+  send({ t: 'leave' });
+  remember('echo-hunt-place', '');
+  invite = '';
+  history.replaceState(null, '', location.pathname);
+  backToStart();
+  showStep('home');
+}
+
+// One line of the room list.
+function roomCard(room) {
+  const text = (tag, t, cls = '') => Object.assign(document.createElement(tag), { textContent: t, className: cls });
+  const li = document.createElement('li');
+  const playing = room.round > 0;
+  const status = room.phase === 'final' ? 'Match finished, about to play again'
+    : !playing ? 'Waiting to start'
+    : `Playing round ${room.round} of ${room.rounds} in ${MAPS[room.map].name}`;
+  const button = Object.assign(text('button', { full: 'Room full', last: 'Last round' }[room.closed]
+    ?? (playing ? `Join round ${room.round + 1} of ${room.rounds}` : 'Join')), { type: 'button', disabled: !!room.closed });
+  button.setAttribute('aria-label', `${button.textContent}: ${room.name}`);
+  button.addEventListener('click', () => enter({ t: 'join', room: room.code }));
+
+  const who = document.createElement('ul');
+  who.append(...room.players.map((p) => {
+    const one = document.createElement('li');
+    const color = document.createElement('span');
+    color.className = 'dot';
+    color.style.setProperty('--c', C.COLORS[p.color]);
+    one.append(color, p.name);
+    if (p.id === room.host) one.append(text('small', 'host'));
+    return one;
+  }));
+  li.append(text('strong', room.name), text('span', `${room.players.length} of ${room.max} players`, 'count'), text('p', status), who, button);
+  if (room.closed === 'last') li.append(text('p', 'You can join when this match ends.', 'why'));
+  return li;
+}
+
+const roomCards = new Map();   // room code -> its card, kept until something in that room changes
+function drawRooms() {
+  const cards = game.rooms.map((room) => {
+    const now = JSON.stringify(room), old = roomCards.get(room.code);
+    if (old?.now !== now) roomCards.set(room.code, { now, li: roomCard(room) });
+    return roomCards.get(room.code).li;
+  });
+  for (const code of roomCards.keys()) if (!game.rooms.some((r) => r.code === code)) roomCards.delete(code);
+  const shown = [...$('room-list').children];
+  if (cards.length !== shown.length || cards.some((c, i) => c !== shown[i])) $('room-list').replaceChildren(...cards);
+  $('no-rooms').hidden = cards.length > 0;
+
+  $('invite').hidden = !invite;
+  const friend = game.rooms.find((r) => r.code === invite);
+  $('invite').textContent = friend ? `Join ${friend.name}` : 'Join from your invite link';
+  $('go-rooms').textContent = invite ? 'See all rooms' : 'Join a room';
+  $('go-rooms').classList.toggle('primary', !invite);
+}
+
+$('name').value = readSetting('echo-hunt-name') ?? '';
+if (!$('name').value) $('name').focus();
+$('go-rooms').addEventListener('click', () => { if (myName()) showStep('rooms'); });
+$('go-create').addEventListener('click', () => {
+  const name = myName();
+  if (!name) return;
+  showStep('create');
+  $('title').placeholder = `${name}'s room`;
+  $('title').focus();
 });
+for (const b of document.querySelectorAll('.back')) b.addEventListener('click', () => showStep('home'));
+$('join').addEventListener('submit', (e) => {      // Enter, or the main button
+  e.preventDefault();
+  const { step } = $('join').dataset;
+  if (step === 'create') enter({ t: 'create', title: $('title').value });
+  else if (invite) enter({ t: 'join', room: invite });
+  else if (myName()) showStep('rooms');
+});
+$('leave').addEventListener('click', () => { $('leave').blur(); leaveRoom(); });
+
+// Leaving in the middle of a match needs a second click.
+let sure;
+$('quit').addEventListener('click', () => {
+  const again = $('quit').dataset.sure;
+  const reset = () => { delete $('quit').dataset.sure; $('quit').textContent = 'Leave room'; };
+  clearTimeout(sure);
+  $('quit').blur();
+  if (again) { reset(); leaveRoom(); return; }
+  $('quit').dataset.sure = 'yes';
+  $('quit').textContent = 'Click again to leave';
+  sure = setTimeout(reset, 3000);
+});
+
 $('start').addEventListener('click', () => { sound.unlockSound(); send({ t: 'start' }); $('start').blur(); });
 $('copy').addEventListener('click', async () => {
   const link = `${location.origin}/?room=${game.room}`;
@@ -587,8 +779,10 @@ const demoMaze = generateMaze();
 const demoCells = openCells(demoMaze);
 if (view) {
   view.setMaze(demoMaze);
-  const asked = new URLSearchParams(location.search).get('quality');
+  const asked = new URLSearchParams(location.search).get('quality') ?? readSetting('echo-hunt-quality');
   if (['high', 'medium', 'low'].includes(asked)) { pickedQuality = true; setQuality(asked); }
   else if (document.body.classList.contains('touch')) setQuality('medium');
   requestAnimationFrame(frame);
+  drawRooms();
+  connect();   // the room list arrives straight away
 }

@@ -16,9 +16,22 @@ const isIn = (list, i) => Number.isInteger(i) && i >= 0 && i < list.length;
 const [SILENT, DECOY, GHOST] = [0, 1, 2];
 const newStats = () => ({ tags: 0, crystals: 0, survived: 0, echoes: 0, powers: 0 });
 
+// Removes control characters and trims.
+export const cleanText = (raw, length) =>
+  String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, length);
+
+// How close the point p is to the straight line from a to b.
+const distanceToPath = (p, a, b) => {
+  const dx = b.x - a.x, dz = b.z - a.z, long = dx * dx + dz * dz;
+  const k = long ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / long)) : 0;
+  return Math.hypot(p.x - a.x - dx * k, p.z - a.z - dz * k);
+};
+
 export class Room {
-  constructor(code, random = Math.random) {
+  constructor(code, random = Math.random, name = code) {
     this.code = code;
+    this.name = name;
+    this.emptyFor = 0;     // seconds since the last player left
     this.random = random;
     this.players = new Map();
     this.nextId = 1;
@@ -43,8 +56,11 @@ export class Room {
   join(name, send, token) {
     const old = token && [...this.players.values()].find((p) => p.token === token);
     if (old && (!old.online || this.time - old.heard > 6)) return this.welcomeBack(old, send);
-    if (this.players.size >= C.MAX_PLAYERS) return null;
+    if (this.closedBecause()) return null;
 
+    // Someone who joins during a match plays as a Runner from the next round.
+    // They don't get a turn as Hunter, so the number of rounds stays the same.
+    const late = this.phase !== 'lobby' && this.phase !== 'final';
     const used = new Set([...this.players.values()].map((p) => p.color));
     const player = {
       id: this.nextId++,
@@ -60,12 +76,13 @@ export class Room {
       saidAt: -9,
       score: 0,
       stats: newStats(),
-      hunted: false,       // has this player already been the Hunter?
+      hunted: late,        // true = no turn as Hunter (left) in this match
       role: 'watching',    // hunter | runner | watching
       alive: false,
       carried: 0,
       roundPoints: 0,
       body: newBody(),
+      path: [],            // where the player went during this tick
       kit: kitFor('runner', 0),
       inputs: [],
       credit: 0,
@@ -90,13 +107,13 @@ export class Room {
   }
 
   greet(player) {
-    player.send({ t: 'welcome', id: player.id, room: this.code, token: player.token, ack: player.ack });
+    player.send({ t: 'welcome', id: player.id, room: this.code, name: this.name, token: player.token, ack: player.ack });
     if (this.maze && this.phase !== 'lobby') player.send(this.roundMessage());
     this.sendRoster();
   }
 
   uniqueName(raw) {
-    const base = String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 16) || 'Player';
+    const base = cleanText(raw, 16) || 'Player';
     const taken = new Set([...this.players.values()].map((p) => p.name.toLowerCase()));
     let name = base;
     for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base.slice(0, 13)} ${n}`;
@@ -120,6 +137,7 @@ export class Room {
     this.players.delete(id);
     this.broadcast({ t: 'event', kind: 'left', name: player.name });
     const playing = this.phase === 'countdown' || this.phase === 'hunt';
+    if (!this.players.size) this.toLobby();
     if (this.players.size < C.MIN_PLAYERS && this.phase !== 'lobby' && this.phase !== 'final') {
       this.toLobby();
     } else if (playing && player.role === 'hunter') {
@@ -139,6 +157,35 @@ export class Room {
         this.endRound('The Hunter lost connection');
       }
     }
+  }
+
+  // ---------- what the room list shows ----------
+
+  get rounds() {
+    return this.round + [...this.players.values()].filter((p) => !p.hunted && p.online).length;
+  }
+
+  // Why a new player can't come in: 'full', 'last' (last round) or '' if they can.
+  closedBecause() {
+    if (this.players.size >= C.MAX_PLAYERS) return 'full';
+    const playing = this.phase !== 'lobby' && this.phase !== 'final';
+    return playing && this.round >= this.rounds ? 'last' : '';
+  }
+
+  info() {
+    const playing = this.phase !== 'lobby' && this.phase !== 'final';
+    return {
+      code: this.code,
+      name: this.name,
+      phase: this.phase,
+      closed: this.closedBecause(),
+      round: playing ? this.round : 0,
+      rounds: playing ? this.rounds : 0,
+      map: playing ? this.map : null,
+      max: C.MAX_PLAYERS,
+      host: this.hostId,
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color })),
+    };
   }
 
   onlinePlayers() { return [...this.players.values()].filter((p) => p.online); }
@@ -216,7 +263,7 @@ export class Room {
       const role = p === hunter ? 'hunter' : 'runner';
       Object.assign(p, {
         role, alive: true, carried: 0, roundPoints: 0,
-        body: newBody(spot.x, spot.z), kit: kitFor(role, p.character),
+        body: newBody(spot.x, spot.z), path: [], kit: kitFor(role, p.character),
         inputs: [], credit: 0, litUntil: 0, trail: 0,
         power: null, silentUntil: 0, ghostUntil: 0,
         pulse: this.random() * C.FINAL_PULSE_GAP * 0.5,
@@ -346,17 +393,20 @@ export class Room {
     // Each input is worth one tick of movement and a player earns one tick of
     // credit per server tick, so flooding the server doesn't make anyone faster.
     p.credit = Math.min(p.credit + 1, 6);
+    p.path = [{ x: p.body.x, z: p.body.z }];
     for (let i = 0; i < 3 && p.credit >= 1 && p.inputs.length; i++) {
       p.credit--;
       const input = p.inputs.shift();
       p.ack = input.seq;
       const did = stepBody(p.body, input, p.kit, this.maze);
+      p.path.push({ x: p.body.x, z: p.body.z });
       if (did.echo) {
         p.stats.echoes++;
         this.addEcho(p, this.echoReach(p));
       }
       p.trail = Math.max(0, p.trail - C.DT);
-      if (did.run && p.trail === 0) {
+      // Running and dashing are loud: both leave small echoes behind.
+      if ((did.run || did.dash) && (did.dash || p.trail === 0)) {
         p.trail = C.TRAIL_GAP;
         if (p.silentUntil <= this.time) this.addEcho(p, C.TRAIL_RADIUS * p.kit.trail, true);
       }
@@ -419,7 +469,7 @@ export class Room {
   checkPowers() {
     let changed = false;
     for (const p of this.players.values()) {
-      if (!p.alive || p.power !== null) continue;     // you can hold one at a time
+      if (!p.alive || p.role !== 'runner' || p.power !== null) continue;   // Runners only, one at a time
       const i = this.powers.findIndex((u) => distance(p.body, u) <= C.PICKUP_DISTANCE);
       if (i < 0) continue;
       const [spot] = this.powers.splice(i, 1);
@@ -457,10 +507,13 @@ export class Room {
   checkTags() {
     const hunter = this.players.get(this.hunterId);
     if (!hunter) return;
+    // Check the whole path of this tick, so a fast dash can't skip over a Runner.
+    const path = [...(hunter.path ?? []), hunter.body];
     for (const p of this.runnersLeft()) {
-      if (distance(p.body, hunter.body) > C.TAG_DISTANCE) continue;
+      if (!path.some((at, i) => distanceToPath(p.body, path[Math.max(0, i - 1)], at) <= C.TAG_DISTANCE)) continue;
       p.alive = false;
       hunter.stats.tags++;
+      hunter.body.boost += C.CATCH_BOOST;
       this.score(hunter, C.POINTS_TAG);
       this.broadcast({ t: 'event', kind: 'tag', id: p.id, x: round2(p.body.x), z: round2(p.body.z) });
       this.sendRoster();
@@ -528,7 +581,7 @@ export class Room {
       phase: this.phase,
       host: this.hostId,
       round: this.round,
-      rounds: this.round + list.filter((p) => !p.hunted && p.online).length,
+      rounds: this.rounds,
       awards: this.phase === 'final' ? this.awards : [],
       players: list.map((p) => ({
         id: p.id, name: p.name, color: p.color, character: p.character, vote: p.vote, online: p.online,

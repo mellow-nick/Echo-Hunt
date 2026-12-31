@@ -21,26 +21,30 @@
     <ol id="chips"></ol>
   </header>
 
-  <footer id="bottombar">
-    <div class="abilities">
-      <div class="ability" id="echo-meter"><kbd>Space</kbd><span>Echo</span><i></i></div>
-      <div class="ability" id="run-meter"><kbd>Shift</kbd><span>Run</span><i></i></div>
-      <div class="ability" id="power-slot"><kbd>Q</kbd><span id="power-name">No power-up</span></div>
-      <button id="chat-open" type="button">Chat</button>
-    </div>
-    <p id="objective" role="status"></p>
-    <p id="status"></p>
-  </footer>
+  <button id="gear" type="button" aria-label="Settings" aria-expanded="false" title="Settings (G)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path d="M19.2 13.6a7.4 7.4 0 0 0 0-3.2l2-1.5-2-3.4-2.3 1a7.4 7.4 0 0 0-2.8-1.6L13.8 2.5h-3.6l-.3 2.4a7.4 7.4 0 0 0-2.8 1.6l-2.3-1-2 3.4 2 1.5a7.4 7.4 0 0 0 0 3.2l-2 1.5 2 3.4 2.3-1a7.4 7.4 0 0 0 2.8 1.6l.3 2.4h3.6l.3-2.4a7.4 7.4 0 0 0 2.8-1.6l2.3 1 2-3.4Z"/></svg>
+  </button>
 
-  <div id="feed" role="log"></div>
-  <div id="chat"><div class="phrases"></div><small>Or press 1 to 6</small></div>
+  <div id="info">
+    <p class="goal"><span id="objective" role="status"></span><b id="boost"></b></p>
+    <p id="status"></p>
+  </div>
+
+  <footer id="skills"></footer>
+
+  <div id="comms">
+    <div id="feed" role="log"></div>
+    <div id="chat"><div class="phrases"></div></div>
+    <button id="chat-open" type="button" aria-expanded="false" aria-controls="chat"><kbd>M</kbd>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11h-9l-5 4v-4H4Z"/><path d="M8 9.3h8M8 12.2h5"/></svg><span>Chat</span></button>
+  </div>
 
   <div id="touch">
     <div id="stick"></div>
     <div id="stick-base"><div id="stick-knob"></div></div>
-    <button id="t-power" type="button">Power</button>
-    <button id="t-run" type="button">Run</button>
-    <button id="t-echo" type="button">Echo</button>
+    <button id="t-power" type="button"><img alt=""><span>Power</span></button>
+    <button id="t-run" type="button"><img alt=""><span>Run</span></button>
+    <button id="t-echo" type="button"><img alt=""><span>Echo</span></button>
     <button id="t-chat" type="button">Chat</button>
     <p id="turn-phone">Turn your phone sideways to play</p>
   </div>
@@ -50,11 +54,33 @@
   <main id="panel">
     <h1>Echo Hunt</h1>
 
-    <form id="join">
+    <form id="join" data-step="home">
       <p class="lead">The maze is pitch black. Sound is the only way to see, and everyone hears you.</p>
-      <label>Your name <input id="name" maxlength="16" autocomplete="nickname" required></label>
-      <label>Room code <input id="room" maxlength="8" autocomplete="off" spellcheck="false"></label>
-      <button class="primary">Join the game</button>
+
+      <div class="step home">
+        <label>Your name <input id="name" maxlength="16" autocomplete="nickname"></label>
+        <button id="invite" class="primary" hidden></button>
+        <div class="pair">
+          <button id="go-rooms" type="button">Join a room</button>
+          <button id="go-create" type="button">Create a room</button>
+        </div>
+      </div>
+
+      <div class="step create">
+        <label>Room name <input id="title" maxlength="24" autocomplete="off" spellcheck="false"></label>
+        <div class="pair">
+          <button class="primary">Create the room</button>
+          <button class="back" type="button">Back</button>
+        </div>
+      </div>
+
+      <div class="step rooms">
+        <h2>Pick a room</h2>
+        <ul id="room-list"></ul>
+        <p id="no-rooms">No rooms are open yet. Go back and create one, then send your friends the invite link.</p>
+        <button class="back" type="button">Back</button>
+      </div>
+
       <p id="join-note" role="alert"></p>
     </form>
 
@@ -65,7 +91,10 @@
         <ol id="awards"></ol>
         <button id="start" class="primary">Start the match</button>
         <p id="lobby-note"></p>
-        <button id="copy" type="button">Copy invite link</button>
+        <div class="pair">
+          <button id="copy" type="button">Copy invite link</button>
+          <button id="leave" type="button">Leave room</button>
+        </div>
         <div class="phrases"></div>
       </div>
       <div class="picks">
@@ -77,9 +106,9 @@
           <div><dt>WASD or arrows</dt><dd>Move</dd></div>
           <div><dt>Shift or E</dt><dd>Hold to run</dd></div>
           <div><dt>Space</dt><dd>Send an echo</dd></div>
-          <div><dt>Q</dt><dd>Use a power-up</dd></div>
-          <div><dt>1 to 6</dt><dd>Quick chat</dd></div>
-          <div><dt>G, M</dt><dd>Graphics, mute</dd></div>
+          <div><dt>Q</dt><dd>Power-up, or dash as Hunter</dd></div>
+          <div><dt>M, then 1 to 6</dt><dd>Quick chat</dd></div>
+          <div><dt>G</dt><dd>Settings</dd></div>
         </dl>
       </div>
     </section>
@@ -91,13 +120,19 @@
     <p></p>
   </section>
 
-  <aside id="effects" aria-label="Graphics">
-    <header><strong>Graphics</strong><button id="effects-close" type="button">Close</button></header>
-    <label class="pick">Quality
+  <aside id="settings" aria-label="Settings">
+    <header><strong>Settings</strong><button id="settings-close" type="button">Close</button></header>
+    <label class="pick">Volume <output id="volume-now"></output>
+      <input id="volume" type="range" min="0" max="100" step="5"></label>
+    <label class="pick">Graphics quality
       <select id="quality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
     </label>
-    <div id="effect-list"></div>
-    <footer><button id="all-off" type="button">All off</button><button id="all-on" type="button">All on</button></footer>
+    <details id="effects">
+      <summary>Graphics effects</summary>
+      <div id="effect-list"></div>
+      <footer><button id="all-off" type="button">All off</button><button id="all-on" type="button">All on</button></footer>
+    </details>
+    <button id="quit" type="button">Leave room</button>
   </aside>
 
   <div id="offline" role="alert">Connection lost. Reconnecting…</div>
