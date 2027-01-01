@@ -24,6 +24,12 @@ export const STAMINA_RESTART = 0.35;  // after running out, wait until the bar i
 export const TRAIL_RADIUS = 4;        // running leaves a trail of small echoes
 export const TRAIL_GAP = 0.4;
 
+// The Hunter's dash (Q). It stops at walls.
+export const DASH_BLOCKS = 5;
+export const DASH_SPEED = 24;         // world units a second
+export const DASH_COOLDOWN = 15;
+export const CATCH_BOOST = 0.05;      // the Hunter gets 5% faster for each Runner caught this round
+
 export const ECHO_SPEED = 15;         // how fast the ring spreads
 export const ECHO_RADIUS = 17;        // how far it reaches
 export const ECHO_COOLDOWN = 3;

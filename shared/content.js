@@ -42,5 +42,6 @@ export function kitFor(role, characterId) {
     glow: (hunter ? GLOW_HUNTER : GLOW_RUNNER) * c.glow,
     echo: c.echo,
     trail: c.trail,
+    dash: hunter,          // only the Hunter can dash, and only Runners can take power-ups
   };
 }

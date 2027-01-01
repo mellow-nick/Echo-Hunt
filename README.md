@@ -15,8 +15,15 @@ A hide-and-hunt game for 2 to 8 players, played in a pitch-black maze. Sound is 
 
 | Name | GitHub | Contribution |
 |---|---|---|
-|Mellow Nick E. Abalde | [@mellow-nick](https://github.com/mellow-nick) | Structure and Development |
+| Mellow Nick E. Abalde | [@mellow-nick](https://github.com/mellow-nick) | Original game: project structure, multiplayer server, WebGL2 graphics and shaders, maze generator, characters, maps and power-ups |
+| Lover Theo C. Tayco | [@LoverTheo](https://github.com/LoverTheo) | Version 2 features: room creation and room list, mid-match joining, skill icons with cooldowns, chat and settings redesign, Hunter dash and speed boost, testing |
 | ADD | ADD | ADD |
+
+## Joining a game
+
+Type your name, then **create a room** or **join a room**. The list shows each room's name, who is inside, how full it is (up to 8 players) and which round it is on. You can also send friends the invite link from the lobby.
+
+If a match has already started, you can still join and play as a Runner from the next round. You get your turn as Hunter in the match after that. Nobody new can join during the last round, but a player who lost connection can come back.
 
 ## How to play
 
@@ -33,14 +40,20 @@ One player is the **Hunter** and everyone else is a **Runner**. Each round lasts
 | WASD or arrow keys | Move |
 | Space | Send an echo (3 second wait) |
 | Shift or E (hold) | Run. The stamina bar empties, then loads again. Running leaves small echoes behind you. |
-| Q | Use the power-up you are holding |
-| 1 to 6 | Quick chat |
-| G | Graphics panel: switch each effect on or off and pick the quality |
-| M | Sound on or off |
+| Q | Runner: use the power-up you are holding. Hunter: dash. |
+| M, then 1 to 6 | Quick chat |
+| G, or the gear at the top | Settings: volume, graphics quality and each graphics effect |
 
 On a phone, turn it sideways. Drag on the left side to move, and use the buttons on the right.
 
 **Final 20 seconds:** Runners give off small echoes, so nobody can win by hiding in a corner.
+
+### The Hunter
+
+The Hunter can't take power-ups, but has two strengths:
+
+- **Dash (Q):** shoots 5 blocks ahead and stops at walls. 15 second wait. Like running, it makes a small echo.
+- **Speed:** 5% faster for each Runner caught, until the round ends.
 
 ### Characters
 
@@ -66,7 +79,7 @@ Players vote in the lobby. A tie is settled at random. Every round builds a new 
 
 ### Power-ups
 
-Touch a white gem to pick one up. You can hold one at a time.
+For Runners only. Touch a white gem to pick one up. You can hold one at a time.
 
 | Power-up | What it does |
 |---|---|
@@ -83,10 +96,10 @@ npm install
 npm start
 ```
 
-Open http://localhost:3000. To try it alone, open a second terminal and add practice bots:
+Open http://localhost:3000. To try it alone, create a room, then open a second terminal and add practice bots. They join the newest room:
 
 ```bash
-npm run bots 3 MAIN
+npm run bots 3
 ```
 
 Run the tests with `npm test`.
@@ -95,7 +108,7 @@ Run the tests with `npm test`.
 
 | Requirement | Where |
 |---|---|
-| Uses WebGL or WebGL2 | Three.js draws the game with WebGL2 (`public/js/view.js`). The light and effects are custom GLSL shaders (`public/js/shaders.js`). The version in use is shown at the bottom right during a match. |
+| Uses WebGL or WebGL2 | Three.js draws the game with WebGL2 (`public/js/view.js`). The light and effects are custom GLSL shaders (`public/js/shaders.js`). The version in use is shown at the bottom left during a match. |
 | Accepts multiplayer connections | WebSocket server with rooms of up to 8 players (`server/index.js`) |
 | Multiplayer loop | The server runs the game 30 times a second (`server/room.js`) |
 
@@ -113,7 +126,7 @@ At zero, the pixel is on the edge of the ring and is brightest. Above zero, the 
 
 ### The 12 graphics techniques
 
-Press **G** in the game to switch each one on and off.
+Press **G** in the game and open **Graphics effects** to switch each one on and off.
 
 | All off | All on |
 |---|---|
@@ -163,15 +176,16 @@ public/          the web page
   js/shaders.js    GLSL shaders for the light and all 12 techniques
   js/effects.js    the list of techniques
   js/models.js     characters and the look of each map
+  js/icons.js      skill pictures
   js/sound.js      sounds made with the Web Audio API
 server/
-  index.js         web server, WebSocket connections, game loop
+  index.js         web server, room list, WebSocket connections, game loop
   room.js          the game rules
 shared/          used by both the browser and the server
   config.js        speeds, times, points and colours
   content.js       characters, maps, power-ups and quick chat phrases
   maze.js          maze generator
-  movement.js      movement and wall collisions
+  movement.js      movement, dash and wall collisions
 test/            automatic tests
 tools/bots.js    practice players
 ```

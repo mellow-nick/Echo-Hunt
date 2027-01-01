@@ -312,3 +312,103 @@ test('awards go to the right players', () => {
   assert.equal(list['Loudest Player'].detail, '3 echoes');
   assert.equal(list.Trickster, undefined);
 });
+
+test('someone who joins mid-match plays from the next round and adds no rounds', () => {
+  const { room } = makeRoom(['Ana', 'Ben', 'Cy']);
+  startHunt(room);
+  assert.deepEqual([room.info().round, room.info().rounds, room.info().closed], [1, 3, '']);
+  const dan = room.join('Dan', () => {});
+  assert.equal(dan.role, 'watching');
+  assert.equal(room.rounds, 3);
+  room.endRound('test');
+  run(room, C.RESULTS_TIME + 0.1);
+  assert.deepEqual([room.round, dan.role, room.rounds], [2, 'runner', 3]);
+});
+
+test('nobody new can join in the last round, but a dropped player can return', () => {
+  const { room, players: [, ben], inbox } = makeRoom(['Ana', 'Ben']);
+  startHunt(room);
+  room.endRound('test');
+  run(room, C.RESULTS_TIME + 0.1);
+  assert.equal(room.round, 2);
+  assert.equal(room.info().closed, 'last');
+  assert.equal(room.join('Late', () => {}), null);
+  room.drop(ben.id, ben.send);
+  assert.equal(room.join('Ben', () => {}, inbox.Ben.find((m) => m.t === 'welcome').token).id, ben.id);
+  run(room, C.COUNTDOWN_TIME);
+  room.endRound('test');
+  assert.equal(room.info().closed, 'last', 'still closed while the last results are shown');
+  run(room, C.RESULTS_TIME + 0.1);
+  assert.equal(room.phase, 'final');
+  const late = room.join('Late', () => {});
+  room.handle(room.hostId, { t: 'start' });
+  assert.equal(room.rounds, 3, 'in the next match they get a turn as Hunter');
+  assert.equal(late.role, 'runner');
+});
+
+// A long open corridor to dash along: 11 cells from the left wall.
+const corridor = Array.from({ length: C.ROWS }, (_, r) =>
+  Array.from({ length: C.COLS }, (_, c) => (r === 7 && c >= 1 && c <= 11 ? '0' : '1')).join('')).join('');
+const at = (col) => ({ x: (col - 13) * C.CELL, z: 0 });
+
+test('the Hunter dashes 5 blocks, stops at walls and waits 15 seconds', () => {
+  const kit = kitFor('hunter', 0), still = { x: 0, z: 0 };
+  const body = newBody(at(2).x, 0);
+  assert.equal(stepBody(body, { x: 1, z: 0, power: 1 }, kit, corridor).dash, true);
+  for (let i = 0; i < 40; i++) stepBody(body, still, kit, corridor);
+  assert.ok(Math.abs(body.x - at(7).x) < 0.01, `ended at ${body.x}`);
+
+  stepBody(body, { ...still, power: 1 }, kit, corridor);
+  assert.equal(body.dashLeft, 0, 'still waiting');
+  let ticks = 0;
+  while (body.dashWait > 0) { stepBody(body, still, kit, corridor); ticks++; }
+  assert.ok(Math.abs((ticks + 41) / C.TICK_RATE - C.DASH_COOLDOWN) < 0.1);
+
+  Object.assign(body, at(9));
+  stepBody(body, { ...still, power: 1 }, kit, corridor);   // keeps facing right
+  for (let i = 0; i < 40; i++) stepBody(body, still, kit, corridor);
+  assert.ok(body.x > at(11).x && body.x <= at(11).x + C.CELL / 2 - C.PLAYER_RADIUS + 0.01, `stopped at ${body.x}`);
+
+  const runner = newBody(at(2).x, 0);
+  assert.equal(stepBody(runner, { x: 1, z: 0, power: 1 }, kitFor('runner', 0), corridor).dash, false);
+});
+
+test('dashing in any direction never ends inside a wall', () => {
+  const random = seeded(5), kit = kitFor('hunter', 1);
+  for (const layout of ['maze', 'halls', 'rooms', 'mirror']) {
+    const maze = generateMaze(random, layout), cells = openCells(maze);
+    for (let n = 0; n < 200; n++) {
+      const c = cells[Math.floor(random() * cells.length)], body = newBody(c.x, c.z), a = random() * 6.3;
+      stepBody(body, { x: Math.cos(a), z: Math.sin(a), power: 1 }, kit, maze);
+      for (let i = 0; i < 20; i++) {
+        stepBody(body, { x: 0, z: 0 }, kit, maze);
+        const { col, row } = worldToCell(body.x, body.z);
+        assert.equal(isWall(maze, col, row), false);
+      }
+    }
+  }
+});
+
+test('a dash catches a Runner in its path, and each catch adds 5% speed until the round ends', () => {
+  const { room, players: [hunter, r1, r2] } = makeRoom(['Ana', 'Ben', 'Cy']);
+  startHunt(room);
+  room.maze = corridor; room.crystals = []; room.powers = [];
+  place(hunter, at(2)); place(r1, at(4)); place(r2, at(11));
+  hunter.credit = 6;
+  for (let s = 1; s <= 12; s++) { room.handle(hunter.id, { t: 'in', s, x: 1, z: 0, p: s === 1 ? 1 : 0 }); if (s % 3 === 0) room.tick(); }
+  assert.equal(r1.alive, false);
+  assert.ok(Math.abs(room.snapshotFor(hunter).me.boost - 1.05) < 1e-9);
+  room.endRound('test');
+  run(room, C.RESULTS_TIME + 0.1);
+  assert.equal(hunter.body.boost, 1);
+});
+
+test('the Hunter cannot take power-ups', () => {
+  const { room, players: [hunter, runner] } = makeRoom(['Ana', 'Ben']);
+  startHunt(room);
+  const [near, far] = farPair(room);
+  room.powers = [{ ...near }]; place(hunter, near); place(runner, far);
+  run(room, 0.05);
+  assert.equal(hunter.power, null);
+  assert.equal(room.powers.length, 1);
+});
