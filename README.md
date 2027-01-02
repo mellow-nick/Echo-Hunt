@@ -1,5 +1,7 @@
 # Echo Hunt
 
+https://github.com/user-attachments/assets/78bf61b8-4d2e-4c07-aeeb-3afcf485f7da
+
 **Lab 4: In-Browser Graphics & Multiplayer Loop**
 
 A hide-and-hunt game for 2 to 8 players, played in a pitch-black maze. Sound is the only way to see: send out an echo and a ring of light spreads through the maze, but everyone sees where it came from.
@@ -7,6 +9,12 @@ A hide-and-hunt game for 2 to 8 players, played in a pitch-black maze. Sound is 
 ![Echo Hunt gameplay](docs/gameplay.jpg)
 
 ![Lobby with characters and map voting](docs/lobby.jpg)
+
+![The Hunter's screen with the Dash skill](docs/hunter.jpg)
+
+![A Runner's screen with a power-up ready](docs/runner.jpg)
+
+![Final scores and awards at the end of a match](docs/results.jpg)
 
 - **Play online:** ADD YOUR RENDER LINK
 - **Demo video:** ADD YOUR VIDEO LINK
@@ -17,7 +25,9 @@ A hide-and-hunt game for 2 to 8 players, played in a pitch-black maze. Sound is 
 |---|---|---|
 | Mellow Nick E. Abalde | [@mellow-nick](https://github.com/mellow-nick) | Original game: project structure, multiplayer server, WebGL2 graphics and shaders, maze generator, characters, maps and power-ups |
 | Lover Theo C. Tayco | [@LoverTheo](https://github.com/LoverTheo) | Version 2 features: room creation and room list, mid-match joining, skill icons with cooldowns, chat and settings redesign, Hunter dash and speed boost, testing |
+| Jethro M. Marata | [@jethromarata](https://github.com/jethromarata) | Documentation management and game testing, captured and edited new gameplay footage, skills, characters, maps and power-ups, and tested the game to verify the documentation matched actual gameplay |
 | Israel H. Tan | [@BeTan-17548](https://github.com/BeTan-17548) | Handled project documentation and README development, including organizing project information, writing descriptions of game features, and documenting setup instructions and technical details to help users understand, install, and run Echo Hunt |
+
 
 ## Joining a game
 
