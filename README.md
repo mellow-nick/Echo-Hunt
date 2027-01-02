@@ -1,4 +1,4 @@
-<img width="1920" height="992" alt="image" src="https://github.com/user-attachments/assets/2ac17df2-d959-4c37-a27a-af23007d7084" /># Echo Hunt
+# Echo Hunt
 
 https://github.com/user-attachments/assets/78bf61b8-4d2e-4c07-aeeb-3afcf485f7da
 
