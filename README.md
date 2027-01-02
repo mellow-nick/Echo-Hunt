@@ -8,6 +8,12 @@ A hide-and-hunt game for 2 to 8 players, played in a pitch-black maze. Sound is 
 
 ![Lobby with characters and map voting](docs/lobby.jpg)
 
+![The Hunter's screen with the Dash skill](docs/hunter.jpg)
+
+![A Runner's screen with a power-up ready](docs/runner.jpg)
+
+![Final scores and awards at the end of a match](docs/results.jpg)
+
 - **Play online:** ADD YOUR RENDER LINK
 - **Demo video:** ADD YOUR VIDEO LINK
 
@@ -17,6 +23,7 @@ A hide-and-hunt game for 2 to 8 players, played in a pitch-black maze. Sound is 
 |---|---|---|
 | Mellow Nick E. Abalde | [@mellow-nick](https://github.com/mellow-nick) | Original game: project structure, multiplayer server, WebGL2 graphics and shaders, maze generator, characters, maps and power-ups |
 | Lover Theo C. Tayco | [@LoverTheo](https://github.com/LoverTheo) | Version 2 features: room creation and room list, mid-match joining, skill icons with cooldowns, chat and settings redesign, Hunter dash and speed boost, testing |
+| Jethro M. Marata | [@jethromarata](https://github.com/jethromarata) | Documentation management and game testing |
 | ADD | ADD | ADD |
 
 ## Joining a game
